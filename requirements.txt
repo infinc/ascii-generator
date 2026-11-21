@@ -1,7 +1,7 @@
-numpy==2.5.4
-opencv_python==5.0.0.93
-websockets==17.2
+numpy==2.5.5
+opencv_python==5.1.0.95
+websockets==17.4
 pillow_heif==1.8.1
-certifi==2026.10.23
+certifi==2026.11.20
 bleak==3.0.2
 bless==0.3.0
