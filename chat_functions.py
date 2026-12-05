@@ -5,6 +5,7 @@ import sys
 import certifi
 import websockets
 import chat_transport
+import chunking
 import functions
 import secrets
 import string
@@ -252,8 +253,23 @@ def notify_disconnected():
     show_incoming("[System]続けるにはconnect と入力して再接続してください")
 
 
+# 受信処理から送り返す /show 応答のタスク。参照を持っておかないと GC で消える
+_background_sends = set()
+
+
+def _new_reassembler():
+    return chunking.Reassembler(
+        on_start=lambda sender, total: show_incoming(
+            f"[System]{sender} から大きなデータを受信しています ({total}分割)"),
+        on_drop=lambda sender, reason: show_incoming(
+            f"[System]{sender} からの分割データを破棄しました ({reason})"),
+    )
+
+
 async def receive_messages(transport, my_name, full_id, room_name, absolute_id):
     global save
+    # 接続ごとに作り直す。切断前の途中までの転送は持ち越さない
+    reassembler = _new_reassembler()
     try:
         async for message in transport:
             data = json.loads(message)
@@ -261,11 +277,18 @@ async def receive_messages(transport, my_name, full_id, room_name, absolute_id):
             if data.get("auth") == "OK":
                 print("\r[System]認証が成功しました")
                 continue
+            reassembler.sweep()
             msg = data.get("message")
             if msg:
                 sender = data.get("id", "unknown")
                 if sender == full_id:
                     continue
+
+                if msg.startswith(chunking.PREFIX) and transport.supports_files:
+                    msg = reassembler.feed(sender, msg)
+                    if msg is None:
+                        continue
+                    show_incoming(f"[System]{sender} からのデータを受信しました")
 
                 if msg.startswith("/user ") and transport.supports_user_lookup:
                     target_user = msg.split(" ", 1)[1].strip()
@@ -298,12 +321,11 @@ async def receive_messages(transport, my_name, full_id, room_name, absolute_id):
 
                 if (msg.strip() == "/show" and sender != full_id
                         and save is not None and transport.supports_files):
-                    payload = {
-                        "to": room_name,
-                        "id": full_id,
-                        "message": f"/opfiledm {sender}\n{save}"
-                    }
-                    await transport.send(payload)
+                    # 分割送信は時間がかかるので、受信を止めないよう別タスクで送る
+                    task = asyncio.create_task(
+                        send_chat(transport, room_name, full_id, f"/opfiledm {sender}\n{save}"))
+                    _background_sends.add(task)
+                    task.add_done_callback(_background_sends.discard)
     except chat_transport.TransportClosed:
         pass
 
@@ -479,6 +501,11 @@ async def send_messages(transport, my_name, full_id, room_name, absolute_id):
                     "id": full_id,
                     "message": msg
                 }
+                # 普通の発言は分割しない。Achex の上限を超えると切断されるので送らない
+                if chunking.frame_bytes(payload) > chunking.MAX_FRAME_BYTES:
+                    print(f"\r[System]エラー: メッセージが大きすぎます。"
+                          f"{chunking.MAX_FRAME_BYTES // 1024}KBを超えると接続が切れるため送信を中止しました。")
+                    continue
                 await transport.send(payload)
         except chat_transport.TransportClosed:
             notify_disconnected()
@@ -634,7 +661,7 @@ def start():
 async def instant_generate(msg, my_name, full_id, room_name, transport):
     try:
         parts = msg.split()
-        usage = f"\r[System]コマンド: /generate [path] <[gray/color]> <width> [factor]"
+        usage = f"\r[System]コマンド: /generate <path> <[gray/color]> <width> <factor>"
         # path を省略した場合 (2番目が gray/color) はダイアログで選ばせる
         path_omitted = len(parts) >= 2 and parts[1] in ("gray", "color")
         if path_omitted:
@@ -701,8 +728,67 @@ async def instant_generate(msg, my_name, full_id, room_name, transport):
         print(f"\r[System]エラー: {e}")
 
 
+def _prepare_frames(message, room_name, full_id):
+    """送るメッセージを分割する。送れないときは理由を表示して None を返す。"""
+    try:
+        return chunking.split_message(message, room_name, full_id)
+    except chunking.MessageTooLarge:
+        print(f"\r[System]エラー: データが大きすぎます。"
+              f"1回に送れるのは{chunking.MAX_TRANSFER_BYTES // (1024 * 1024)}MBまでです。")
+    except chunking.FrameTooLarge:
+        print(f"\r[System]エラー: 分割後のデータが上限を超えたため送信を中止しました。")
+    return None
+
+
+async def send_frames(transport, room_name, full_id, frames):
+    """split_message の結果を順に送る。全部送れたら "sent"、途中で止まったら "failed"。
+
+    受信の確認 (ACK) は無いので、"sent" は相手が受け取ったことまでは意味しない。
+    """
+    total = len(frames)
+    chunked = total > 1
+    if chunked:
+        show_incoming(f"[System]{total}分割して送信します")
+    # 進捗は 25% ごとに出す (毎回出すと最大数十行になる)
+    milestones = {math.ceil(total * q / 4) for q in (1, 2, 3)} if chunked else set()
+
+    for i, frame in enumerate(frames, 1):
+        payload = {"to": room_name, "id": full_id, "message": frame}
+        # 分割の計算がどうであれ、上限を超えるフレームは送らない
+        if chunking.frame_bytes(payload) > chunking.MAX_FRAME_BYTES:
+            show_incoming(f"[System]送信を中止しました ({i}/{total}): データが上限を超えています")
+            return "failed"
+        try:
+            await transport.send(payload)
+        except chat_transport.TransportClosed:
+            if chunked:
+                show_incoming(f"[System]送信に失敗しました ({i}/{total} で中断)。共有は完了していません")
+            notify_disconnected()
+            return "failed"
+        if i in milestones:
+            show_incoming(f"[System]送信中 ({i}/{total})")
+        if i < total:
+            await asyncio.sleep(0.1)
+
+    if chunked:
+        show_incoming(f"[System]送信完了 ({total}/{total})")
+    return "sent"
+
+
+async def send_chat(transport, room_name, full_id, message):
+    """必要なら分割してメッセージを送る。"sent" か "failed" を返す。"""
+    frames = _prepare_frames(message, room_name, full_id)
+    if frames is None:
+        return "failed"
+    return await send_frames(transport, room_name, full_id, frames)
+
+
 async def uploaded(content, display_name, room_name, full_id, transport, msg):
     global save
+    # 送れない大きさなら、案内を流す前に止める
+    frames = _prepare_frames(f"/opsyncsave\n{content}", room_name, full_id)
+    if frames is None:
+        return
     list_msg = [msg,
                 "-----------------------------",
                 f"{full_id} が{display_name} をアップロードしました。",
@@ -720,13 +806,9 @@ async def uploaded(content, display_name, room_name, full_id, transport, msg):
         await transport.send(payload)
         await asyncio.sleep(0.1)
 
-    sync_payload = {
-        "to": room_name,
-        "id": full_id,
-        "message": f"/opsyncsave\n{content}"
-    }
-    await transport.send(sync_payload)
-    save = content
+    # /opsyncsave が届き切らなければ相手の save は更新されないので、自分の save も変えない
+    if await send_frames(transport, room_name, full_id, frames) == "sent":
+        save = content
 
 
 def generate_absolute_id():

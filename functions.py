@@ -21,6 +21,7 @@ def user_choice():
     print("4: ASCII ARTをpng画像に変換します")
     print("5: Achexを使用してチャットします")
     print("6: BLEを使用してチャットします(インターネット不要)")
+    print("7: Webカメラの映像をリアルタイムでASCII ARTに変換します")
     try:
         choice = int(input("選択: "))
         return choice
@@ -203,7 +204,7 @@ def save_ascii_art(result):
     if opinion == "y" or opinion == "Y":
         with open("generated-art.txt", "w", encoding="utf-8") as f:
             f.write(result)
-            print("generated-art.txtとして保存しました")
+            print(f"{os.path.abspath('generated-art.txt')} として保存しました")
             sys.exit()
     else:
         return
@@ -265,19 +266,22 @@ def image_to_ascii_rgb(gray, rgb, width, height):
         save_ascii_art(result)
 
 
-def gif_to_ascii_gray(width, height, cap, sleep_time):
+def select_chars():
     ascii_chars_list()
     choose = input("文字を選択: ")
     if choose == "1":
-        selected_chars = ASCII_CHARS_NORMAL
+        return ASCII_CHARS_NORMAL
     elif choose == "2":
-        selected_chars = ASCII_CHARS_BLOCK
+        return ASCII_CHARS_BLOCK
     elif choose == "3":
-        selected_chars = ASCII_CHARS_IMPACT
-    else:
-        print("エラー: 1、2、又は3を選択してください")
-        print("デフォルトで1を選択します")
-        selected_chars = ASCII_CHARS_NORMAL
+        return ASCII_CHARS_IMPACT
+    print("エラー: 1、2、又は3を選択してください")
+    print("デフォルトで1を選択します")
+    return ASCII_CHARS_NORMAL
+
+
+def gif_to_ascii_gray(width, height, cap, sleep_time):
+    selected_chars = select_chars()
 
     print("\n--- 3秒後に開始します。Ctrl + Cで中止します ---")
     time.sleep(3)
@@ -306,6 +310,76 @@ def gif_to_ascii_gray(width, height, cap, sleep_time):
         sys.stdout.write(f"\033[{height + 2}H")
         print("\n\nfinished")
     finally:
+        cap.release()
+
+
+def fit_to_terminal(width, height):
+    # 上書き描画(\033[H)はスクロールが起きると崩れるので、ターミナルに収まる大きさまで縮める
+    try:
+        size = os.get_terminal_size()
+        max_width, max_height = size.columns, size.lines - 1
+    except OSError:
+        return width, height
+    scale = min(1.0, max_width / width, max_height / height)
+    if scale < 1.0:
+        width = max(1, math.floor(width * scale))
+        height = max(1, math.floor(height * scale))
+    return width, height
+
+
+def frame_to_ascii(frame, width, height, chars, color):
+    gray = cv2.resize(cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY), (width, height))
+    pixels_gray = gray.flatten().astype(int)
+    if not color:
+        return gray_generator(chars, pixels_gray, width)
+    rgb = cv2.resize(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB), (width, height))
+    pixels_rgb = rgb.reshape(-1, 3).astype(int)
+    return rgb_generator(chars, pixels_rgb, pixels_gray, width)
+
+
+def camera_to_ascii(cap, width, height, chars, color, mirror=True, max_fps=20):
+    print("\n--- 3秒後に開始します。Ctrl + Cで中止します ---")
+    time.sleep(3)
+    os.system('cls' if os.name == 'nt' else 'clear')
+
+    # 起動直後の数フレームは真っ黒なことがあるので捨てる
+    for _ in range(5):
+        cap.read()
+
+    frame_interval = 1.0 / max_fps
+    failures = 0
+    sys.stdout.write("\033[?25l")  # カーソルを隠す
+    try:
+        while True:
+            start = time.monotonic()
+            ret, frame = cap.read()
+            if not ret:
+                failures += 1
+                if failures >= 10:
+                    sys.stdout.write("\033[0m\033[2J\033[H")
+                    print("エラー: カメラから映像を取得できません")
+                    return
+                time.sleep(0.1)
+                continue
+            failures = 0
+
+            if mirror:
+                frame = cv2.flip(frame, 1)
+
+            sys.stdout.write("\033[H")
+            sys.stdout.write(frame_to_ascii(frame, width, height, chars, color))
+            sys.stdout.flush()
+
+            elapsed = time.monotonic() - start
+            if elapsed < frame_interval:
+                time.sleep(frame_interval - elapsed)
+
+    except KeyboardInterrupt:
+        sys.stdout.write(f"\033[0m\033[{height + 2}H")
+        print("\n\nfinished")
+    finally:
+        sys.stdout.write("\033[0m\033[?25h")  # 色とカーソルを元に戻す
+        sys.stdout.flush()
         cap.release()
 
 
@@ -379,7 +453,7 @@ def ascii_to_image(path, chars):
     img_array = cv2.resize(img_array, (new_width, restored_height), interpolation=cv2.INTER_LINEAR)
 
     cv2.imwrite("Generated-photos.png", img_array)
-    print("Generated-photos.png として保存しました")
+    print(f"{os.path.abspath('Generated-photos.png')} として保存しました")
     print("この画像の比率は(横:縦)" + str(new_width) + ": " + str(restored_height))
 
 
@@ -390,11 +464,11 @@ def command_list(caps=None):
     print(f"\r/cmd ... 全てのコマンドを表示します")
     print(f"\r/help ... ヘルプを表示します")
     if caps is None or caps.supports_files:
-        print(f"\r/file [file] ... ファイルを送信します(テキストベースのファイルのみ、file省略時=Finderまたはexplorerから選択)")
+        print(f"\r/file <file> ... ファイルを送信します(テキストベースのファイルのみ、file省略時=Finderまたはexplorerから選択)")
         print(f"\r/show ... 最新のファイルの中身を表示します")
         print(f"\r/download <[raw/png]> ... 最新のファイルを　.txt(そのまま) もしくは　.png(写真に変換)して保存します")
     if caps is None or caps.supports_generate:
-        print(f"\r/generate [path] <[gray/color]> <width> [factor] ... すぐにASCII ARTを生成します(path省略時=Finderまたはexplolerから選択、factor省略時=0.55)")
+        print(f"\r/generate <path> <[gray/color]> <width> <factor> ... すぐにASCII ARTを生成します(path省略時=Finderまたはexplolerから選択、factor省略時=0.55)")
     print(f"\r/clear ... 画面を綺麗にします")
     print(f"\r/exit ... 会話を終了します")
 

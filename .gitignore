@@ -12,3 +12,20 @@ __pycache__/
 CLAUDE.md
 
 /private
+node_modules/
+graphify-out/
+
+dist/
+build/
+*.spec
+run.sh
+
+/package.json
+/package-lock.json
+
+/generated-art.txt
+/Generated-photos.png
+/temp_download_ascii.txt
+/downloaded_raw.txt
+/downloaded.png
+
