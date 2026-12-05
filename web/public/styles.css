@@ -592,8 +592,8 @@ button:disabled { opacity: 0.5; cursor: default; }
 .line.msg .sender { color: var(--dim); }
 .line.msg.self .sender { color: var(--self); }
 
-/* ASCII ART は行間を詰めないと絵が崩れる */
-pre.art {
+/* ASCII ART は行間を詰めないと絵が崩れる。色付きは .art-canvas (canvas) で描く */
+.art {
     margin: 4px 0 8px;
     font-family: var(--mono);
     font-size: 11px;
@@ -665,4 +665,8 @@ pre.art {
     font-size: 18px;
     pointer-events: none;
     z-index: 10;
+}
+
+.art-canvas canvas {
+    display: block;
 }

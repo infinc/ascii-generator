@@ -2,7 +2,7 @@
 
 import * as ui from "./ui.js";
 import { connectAndAuth, sha256Hex, generateAbsoluteId } from "./achex.js";
-import { handleIncoming } from "./protocol.js";
+import { handleIncoming, newReassembler } from "./protocol.js";
 import { dispatch } from "./commands.js";
 import { initLanding, startLanding, stopLanding } from "./landing.js";
 import { isImageFile } from "./image.js";
@@ -21,6 +21,8 @@ const ctx = {
     roomName: "",
     roomPassword: "",
     save: null,
+    // 分割データの組み立て器。接続ごとに作り直す (切断前の途中の転送は持ち越さない)
+    reassembler: null,
     transport: "",
     leaving: false,
     leave: () => leaveRoom(),
@@ -40,6 +42,8 @@ function startKeepalive() {
         if (ctx.ws && ctx.ws.readyState === WebSocket.OPEN) {
             ctx.ws.send(JSON.stringify({ ping: 1 }));
         }
+        // 何も届かない間も、揃わなかった転送を時間で片付ける
+        if (ctx.reassembler) ctx.reassembler.sweep();
     }, KEEPALIVE_MS);
 }
 
@@ -60,6 +64,7 @@ function attachSocket(ws, transport) {
     // 再接続が競合したときに古いソケットが受信し続けないようにする
     if (ctx.ws && ctx.ws !== ws) detachSocket(ctx.ws);
     ctx.ws = ws;
+    ctx.reassembler = newReassembler();
     ctx.transport = transport;
     ui.setRoute(transport === "direct" ? "接続: Achex直結" : "接続: Workerリレー");
     ui.setDisconnected(false);
@@ -184,7 +189,7 @@ function setupDragAndDrop() {
         if (!file) return;
         ui.setStagedFile(file);
         if (isImageFile(file)) {
-            ui.logHelper(`${file.name} を選択しました。/generate <[gray/color]> <width> [factor] で送信できます`);
+            ui.logHelper(`${file.name} を選択しました。/generate <[gray/color]> <width> <factor> で送信できます`);
         } else {
             ui.logHelper(`${file.name} を選択しました。/file で送信できます`);
         }

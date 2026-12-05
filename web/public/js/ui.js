@@ -1,4 +1,4 @@
-import { ansiToFragment } from "./ansi.js";
+import { ansiToCanvas, hasAnsi, stripAnsiEscapes } from "./ansi.js";
 
 const el = {};
 let stagedFile = null;
@@ -47,6 +47,14 @@ export function logLine(text, kind = "plain") {
     append(div);
 }
 
+/** 後から書き換えられる1行を出す。書き換え用の関数を返す */
+export function logLiveLine(text, kind = "plain") {
+    const div = lineEl(kind);
+    div.textContent = text;
+    append(div);
+    return (next) => { div.textContent = next; };
+}
+
 export function logSystem(text) {
     logLine(`[System]${text}`, "system");
 }
@@ -78,10 +86,30 @@ export function logMessage(sender, msg, self = false) {
     append(div);
 }
 
+/**
+ * ART を表示する要素を作る。
+ * 色付きは canvas に描く (色ごとの <span> だと数万要素になり、以降の画面更新が非常に重くなる)。
+ * 色の無いものは1つのテキストとして置くだけで軽いので、選択やコピーができる <pre> のまま。
+ */
 export function artBlock(text) {
+    if (hasAnsi(text)) {
+        const box = document.createElement("div");
+        box.className = "art";
+        const css = getComputedStyle(document.documentElement);
+        const canvas = ansiToCanvas(text, {
+            fontFamily: css.getPropertyValue("--mono").trim() || "monospace",
+            fontSize: 11,
+            fg: css.getPropertyValue("--fg").trim() || "#d6dae0",
+        });
+        canvas.setAttribute("role", "img");
+        canvas.setAttribute("aria-label", "カラーASCII ART");
+        canvas.title = "テキストとして保存するには /download raw を使ってください";
+        box.appendChild(canvas);
+        return box;
+    }
     const pre = document.createElement("pre");
     pre.className = "art";
-    pre.appendChild(ansiToFragment(text));
+    pre.textContent = stripAnsiEscapes(text);
     return pre;
 }
 

@@ -2,13 +2,14 @@
 // Web ではファイルパスが無いので、/generate と /file はピッカー/D&D でファイルを受け取る。
 
 import * as ui from "./ui.js";
-import { sendPayload } from "./protocol.js";
+import { sendPayload, sendFrames } from "./protocol.js";
+import { splitMessage, MAX_TRANSFER_BYTES, MAX_FRAME_BYTES } from "./chunk.js";
 import { imageToAscii, isImageFile } from "./image.js";
 import { isHeic } from "./heic.js";
 import { ASCII_CHARS_NORMAL, asciiToImage, stripAnsi } from "./ascii.js";
 
-// Achex は1回の送信が 500KB を超えると接続を切る (README 参照)
-const MAX_FRAME_BYTES = 500 * 1024;
+// Achex は1回の送信が 64KiB を超えると接続を切る (README 参照)。
+// ファイルの共有 (/opsyncsave) は chunk.js で分割して送るが、普通の発言は分割しない。
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -23,7 +24,7 @@ export const COMMANDS = [
     { cmd: "/file", desc: "ファイルを送信します(テキストベースのファイルのみ)" },
     { cmd: "/show", desc: "最新のファイルの中身を表示します" },
     { cmd: "/download <[raw/png]>", desc: "最新のファイルを .txt(そのまま) もしくは .png(写真に変換)して保存します" },
-    { cmd: "/generate <[gray/color]> <width> [factor]", desc: "すぐにASCII ARTを生成します(factor省略時=0.55)" },
+    { cmd: "/generate <[gray/color]> <width> <factor>", desc: "すぐにASCII ARTを生成します(factor省略時=0.55)" },
     { cmd: "/user <user_nameid>", desc: "相手がオンラインか確認します" },
     { cmd: "/clear", desc: "チャットの表示を消して画面を綺麗にします" },
     { cmd: "/exit", desc: "退出します" },
@@ -61,16 +62,20 @@ function safeFilename(name, fallback) {
 
 /**
  * chat_functions.py: uploaded()
- * 6フレームを 0.1 秒間隔で送ってから /opsyncsave を送る。
+ * 6フレームを 0.1 秒間隔で送ってから /opsyncsave を送る。/opsyncsave が大きければ分割して送る。
  * 直列の await で送るので、タブが非アクティブでも順序と内容は保たれる (間隔が伸びるだけ)。
  */
 async function uploaded(ctx, content, displayName, originalMsg) {
     const syncMsg = `/opsyncsave\n${content}`;
-    const size = frameBytes(ctx, syncMsg);
-    if (size > MAX_FRAME_BYTES) {
+    const size = new Blob([syncMsg]).size;
+    let syncFrames;
+    try {
+        // 送れない大きさなら、案内を流す前に止める
+        syncFrames = splitMessage(syncMsg, ctx.roomId, ctx.fullId);
+    } catch (e) {
         ui.logError(
             `データが大きすぎます (${ui.formatBytes(size)})。` +
-            `Achexは1回に500KBを超える送信を受け付けず、接続が切れるため送信を中止しました。`
+            `1回に共有できるのは${ui.formatBytes(MAX_TRANSFER_BYTES)}までのため、送信を中止しました。`
         );
         return;
     }
@@ -83,22 +88,25 @@ async function uploaded(ctx, content, displayName, originalMsg) {
         "ダウンロードするには、/download <[raw/png]>と入力してください。",
         "-----------------------------",
     ];
-    const total = frames.length + 1;
+    const total = frames.length + syncFrames.length;
+    const busy = (n) => ui.setBusy(`送信中… (${n}/${total}) このタブを開いたままにしてください`);
 
     try {
         for (let i = 0; i < frames.length; i++) {
-            ui.setBusy(`送信中… (${i + 1}/${total}) このタブを開いたままにしてください`);
+            busy(i + 1);
             if (!sendPayload(ctx, frames[i])) throw new Error("送信中に接続が切れました。");
             if (i !== 0) ui.logMessage(ctx.fullId, frames[i], true);
             await sleep(100);
         }
-        ui.setBusy(`送信中… (${total}/${total}) このタブを開いたままにしてください`);
-        if (!sendPayload(ctx, syncMsg)) throw new Error("送信中に接続が切れました。");
+        if (syncFrames.length > 1) ui.logSystem(`${syncFrames.length}分割して送信します`);
+        const result = await sendFrames(ctx, syncFrames, (n) => busy(frames.length + n));
+        // /opsyncsave が届き切らなければ相手の save は更新されないので、自分の save も変えない
+        if (result !== "sent") throw new Error("");
         ctx.save = content;
+        // ACK は無いので「送信完了」まで。相手が受け取ったかは分からない
         ui.logHelper(`${displayName} を共有しました (${ui.formatBytes(size)})`);
     } catch (e) {
-        // /opsyncsave まで届いていなければ、受信側の save は更新されない
-        ui.logError(`${e.message} 共有は完了していません。`);
+        ui.logError(`${e.message ? e.message + " " : ""}共有は完了していません。`);
     } finally {
         ui.setBusy(null);
     }
@@ -108,7 +116,7 @@ async function cmdGenerate(ctx, msg) {
     const parts = msg.trim().split(/\s+/);
     // factor は省略可 (省略時は 0.55) — Python 版と揃える
     if (parts.length !== 3 && parts.length !== 4) {
-        ui.logSystem("コマンド: /generate <[gray/color]> <width> [factor]");
+        ui.logSystem("コマンド: /generate <[gray/color]> <width> <factor>");
         return;
     }
     const mode = parts[1];
@@ -269,7 +277,7 @@ export async function dispatch(ctx, msg) {
 
     const size = frameBytes(ctx, msg);
     if (size > MAX_FRAME_BYTES) {
-        ui.logError(`メッセージが大きすぎます (${ui.formatBytes(size)})。500KBを超えると接続が切れます。`);
+        ui.logError(`メッセージが大きすぎます (${ui.formatBytes(size)})。${ui.formatBytes(MAX_FRAME_BYTES)}を超えると接続が切れるため送信を中止しました。`);
         return;
     }
     if (sendPayload(ctx, msg)) ui.logMessage(ctx.fullId, msg, true);

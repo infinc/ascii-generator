@@ -1,6 +1,7 @@
 import argparse
 import math
 import mimetypes
+import os
 import ble_chat
 import chat_functions
 import functions
@@ -10,7 +11,7 @@ from functions import sys
 
 def parse_cli_args(argv):
     parser = argparse.ArgumentParser(prog="main.py")
-    parser.add_argument("path", help="変換する画像のパス")
+    parser.add_argument("path", nargs="?", default=None, help="変換する画像のパス(省略するとFinderまたはexplorerから選択)")
     mode_group = parser.add_mutually_exclusive_group(required=True)
     mode_group.add_argument("--color", action="store_true", help="カラーASCII ARTを生成")
     mode_group.add_argument("--gray", action="store_true", help="白黒ASCII ARTを生成")
@@ -22,6 +23,12 @@ def parse_cli_args(argv):
 
 def run_cli(argv):
     args = parse_cli_args(argv)
+
+    if args.path is None:
+        args.path = functions.choose_file_gui(".jpg .jpeg .png .webp .heic")
+        if args.path == "":
+            print("ファイルが選択されませんでした")
+            sys.exit(1)
 
     if not functions.is_image_path(args.path):
         print("エラー: 未対応のファイル、または拡張子の可能性があります。")
@@ -62,12 +69,17 @@ def run_cli(argv):
     if args.save:
         with open("generated-art.txt", "w", encoding="utf-8") as f:
             f.write(result)
-        print("generated-art.txtとして保存しました")
+        print(f"{os.path.abspath('generated-art.txt')} として保存しました")
 
 
 if len(sys.argv) > 1:
     run_cli(sys.argv[1:])
 else:
+    # ビルド版をFinderからダブルクリックするとカレントディレクトリがホームになるので、
+    # 実行ファイルのあるフォルダに移動して、そこに保存されるようにする
+    if getattr(sys, "frozen", False):
+        os.chdir(os.path.dirname(sys.executable))
+
     match functions.user_choice():
         case 1:
             path = functions.gain_path(".jpg .jpeg .png .webp .heic", "sample.jpg")
@@ -170,7 +182,39 @@ else:
         case 6:
             ble_chat.start()
 
+        case 7:
+            raw = input("カメラ番号を入力(省略時=0): ").strip()
+            try:
+                camera_index = int(raw) if raw else 0
+            except ValueError:
+                print("エラー: 数字を入力してください")
+                print("生成中止")
+                sys.exit()
+            cap = cv2.VideoCapture(camera_index)
+            if not cap.isOpened():
+                print("エラー: カメラを開けません(macOSでは実行元アプリのカメラ利用許可を確認してください)")
+                print("生成中止")
+                sys.exit()
+
+            width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
+            height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+            if width <= 0 or height <= 0:
+                width, height = 640, 480
+            print("この映像の比率は(横:縦)" + str(width) + ": " + str(height))
+            width, height = functions.change_size_function(width, height)
+            width, height = functions.fit_to_terminal(width, height)
+            print(f"表示サイズ(横:縦) {width}: {height}")
+
+            mode = input("1: 白黒 / 2: カラー を選択: ").strip()
+            if mode not in ("1", "2"):
+                print("エラー: 1、又は2を選択してください")
+                print("デフォルトで1を選択します")
+                mode = "1"
+            mirror = input("左右反転しますか?[y/n](省略時=y): ").strip().lower() != "n"
+            chars = functions.select_chars()
+            functions.camera_to_ascii(cap, width, height, chars, color=(mode == "2"), mirror=mirror)
+
         case _:
-            print("エラー: 1、2、3、4、5、又は6を選んでください")
+            print("エラー: 1、2、3、4、5、6、又は7を選んでください")
             print("中止")
             sys.exit()
