@@ -12,6 +12,52 @@ ASCII_CHARS_BLOCK = " ░▒▓█"
 ASCII_CHARS_NORMAL = " .:-=+*#%@"
 ASCII_CHARS_IMPACT = " .'`^\",:;Il!i><~+_-?][}{1)(|\\/tfjrxnuvczXYUJCLQ0OZmwqpdbkhao*#MW&8%B@$"
 
+CHARS_BY_NAME = {
+    "normal": ASCII_CHARS_NORMAL,
+    "block": ASCII_CHARS_BLOCK,
+    "impact": ASCII_CHARS_IMPACT,
+}
+
+# 生成に使った CHARS の識別子。アートの先頭に「目印 + ID文字」を付ける。
+# どちらも幅ゼロの文字なので、表示されるアートの見た目は変わらない。
+CHARS_ID_MARKER = "⁣"
+_CHARS_ID_CHAR = {
+    "normal": "​",
+    "block": "‌",
+    "impact": "‍",
+}
+_CHARS_ID_RE = re.compile(CHARS_ID_MARKER + "[​‌‍]?")
+
+
+def chars_name(chars):
+    for name, value in CHARS_BY_NAME.items():
+        if value == chars:
+            return name
+    return None
+
+
+def embed_chars_id(art, chars):
+    """アートの先頭に、使った CHARS の識別子を付ける。"""
+    name = chars_name(chars)
+    if name is None:
+        return art
+    return CHARS_ID_MARKER + _CHARS_ID_CHAR[name] + strip_chars_id(art)
+
+
+def detect_chars(text):
+    """識別子から CHARS を返す。識別子がなければ None。"""
+    i = text.find(CHARS_ID_MARKER)
+    if i == -1 or i + 1 >= len(text):
+        return None
+    for name, c in _CHARS_ID_CHAR.items():
+        if text[i + 1] == c:
+            return CHARS_BY_NAME[name]
+    return None
+
+
+def strip_chars_id(text):
+    return _CHARS_ID_RE.sub("", text)
+
 
 def user_choice():
     print("-------アスキーアート---------")
@@ -215,26 +261,10 @@ def image_to_ascii_gray(gray, width, height):
 
     pixels = resized_image.flatten().astype(int)
 
-    ascii_chars_list()
-    choose = input("文字を選択: ")
-    if choose == "1":
-        result = gray_generator(ASCII_CHARS_NORMAL, pixels, width)
-        print(result)
-        save_ascii_art(result)
-    elif choose == "2":
-        result = gray_generator(ASCII_CHARS_BLOCK, pixels, width)
-        print(result)
-        save_ascii_art(result)
-    elif choose == "3":
-        result = gray_generator(ASCII_CHARS_IMPACT, pixels, width)
-        print(result)
-        save_ascii_art(result)
-    else:
-        print("エラー: 1、2、又は3を選択してください")
-        print("デフォルトで1を選択します")
-        result = gray_generator(ASCII_CHARS_NORMAL, pixels, width)
-        print(result)
-        save_ascii_art(result)
+    chars = select_chars()
+    result = embed_chars_id(gray_generator(chars, pixels, width), chars)
+    print(result)
+    save_ascii_art(result)
 
 
 def image_to_ascii_rgb(gray, rgb, width, height):
@@ -244,26 +274,10 @@ def image_to_ascii_rgb(gray, rgb, width, height):
     pixels_rgb = resized_rgb.reshape(-1, 3).astype(int)
     pixels_gray = resized_gray.flatten().astype(int)
 
-    ascii_chars_list()
-    choose = input("文字を選択: ")
-    if choose == "1":
-        result = rgb_generator(ASCII_CHARS_NORMAL, pixels_rgb, pixels_gray, width)
-        print(result)
-        save_ascii_art(result)
-    elif choose == "2":
-        result = rgb_generator(ASCII_CHARS_BLOCK, pixels_rgb, pixels_gray, width)
-        print(result)
-        save_ascii_art(result)
-    elif choose == "3":
-        result = rgb_generator(ASCII_CHARS_IMPACT, pixels_rgb, pixels_gray, width)
-        print(result)
-        save_ascii_art(result)
-    else:
-        print("エラー: 1、2、又は3を選択してください")
-        print("デフォルトで1を選択します")
-        result = rgb_generator(ASCII_CHARS_NORMAL, pixels_rgb, pixels_gray, width)
-        print(result)
-        save_ascii_art(result)
+    chars = select_chars()
+    result = embed_chars_id(rgb_generator(chars, pixels_rgb, pixels_gray, width), chars)
+    print(result)
+    save_ascii_art(result)
 
 
 def select_chars():
@@ -383,14 +397,20 @@ def camera_to_ascii(cap, width, height, chars, color, mirror=True, max_fps=20):
         cap.release()
 
 
-def ascii_to_image(path, chars):
+def ascii_to_image(path, chars=None):
+    # chars: 識別子がないときに使う CHARS (None なら normal)
     if not os.path.exists(path):
         print(f"エラー: {path} は存在しません。")
         print("生成中止")
         sys.exit()
 
     with open(path, 'r', encoding='utf-8') as f:
-        lines = [line.rstrip('\n') for line in f.readlines()]
+        text = f.read()
+
+    chars = detect_chars(text) or chars or ASCII_CHARS_NORMAL
+    lines = strip_chars_id(text).split('\n')
+    if lines and lines[-1] == "":
+        lines.pop()
 
     if not lines:
         return
@@ -468,7 +488,7 @@ def command_list(caps=None):
         print(f"\r/show ... 最新のファイルの中身を表示します")
         print(f"\r/download <[raw/png]> ... 最新のファイルを　.txt(そのまま) もしくは　.png(写真に変換)して保存します")
     if caps is None or caps.supports_generate:
-        print(f"\r/generate <path> <[gray/color]> <width> <factor> ... すぐにASCII ARTを生成します(path省略時=Finderまたはexplolerから選択、factor省略時=0.55)")
+        print(f"\r/generate <path> <[gray/color]> <width> <factor> <[normal/block/impact]> ... すぐにASCII ARTを生成します(path省略時=Finderまたはexplolerから選択、factor省略時=0.55、文字省略時=normal)")
     print(f"\r/clear ... 画面を綺麗にします")
     print(f"\r/exit ... 会話を終了します")
 

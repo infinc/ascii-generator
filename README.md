@@ -201,6 +201,30 @@ img_array = cv2.resize(img_array, (new_width, restored_height), interpolation=cv
 
 生成時に1文字へ丸めた情報は戻らないため、これは完全な復元ではなく「アスキーアートの見た目をそのまま画像にしたもの」です。それでも、色付きのアスキーアートを受け取った相手が、チャット中に `/download png` と打つだけで画像として保存できます。
 
+### 文字セットの識別子 (幅ゼロの文字)
+
+逆変換では、生成に使った文字セットが分からないと明るさを正しく戻せません。たとえば block で作ったアートを normal で戻すと、`░▒▓█` はどれも normal に含まれない文字なので、全部が黒になります。以前はメニュー4で毎回選ばせ、`/download png` は normal に決め打ちしていました。
+
+そこで、メニュー1・2と `/generate` で作るアートの先頭に、**使った文字セットを表す識別子**を埋め込んでいます ([`functions.py`](functions.py) の `embed_chars_id` / `detect_chars`)。識別子は2文字で、どちらも表示幅がゼロの Unicode 文字です。
+
+| 位置 | 文字 | 意味 |
+| --- | --- | --- |
+| 1文字目 | `U+2063` (INVISIBLE SEPARATOR) | 識別子の目印 |
+| 2文字目 | `U+200B` / `U+200C` / `U+200D` | normal / block / impact |
+
+```python
+CHARS_ID_MARKER = "⁣"
+_CHARS_ID_CHAR = {"normal": "​", "block": "‌", "impact": "‍"}
+```
+
+この方法にしたのは次の理由からです。
+
+- **アートの見た目が変わらない**: 幅ゼロの文字なのでターミナルには表示されず、列もずれません。
+- **送信と保存で消えない**: ただの UTF-8 文字なので、チャットの分割送信をそのまま通ります。`/download raw` は ANSI エスケープシーケンスしか消さないので、保存した `.txt` にも残り、あとからメニュー4で読めます。ANSI のエスケープシーケンスに情報を入れる方法では、`raw` で保存した時点で消えてしまいます。
+- **古いファイルとも共存できる**: 識別子がなければ、メニュー4は今まで通り文字を選ばせ、`/download png` は normal で戻します。Web版で生成したアートも同じ扱いになります。
+
+`ascii_to_image` は、横幅を測る前に識別子を取り除きます。取り除かないと、幅ゼロの文字も1文字として数えられ、画像が1列ずれてしまいます。
+
 ### チャットのルームID設計
 
 Achex には「部屋」という機能がなく、**宛先IDを指定してメッセージを送る**仕組みしかありません。そこで、部屋名とパスワードをつないで SHA-256 でハッシュ化し、**その結果そのものを宛先ID として使っています** ([`chat_functions.py`](chat_functions.py) の `connect_and_run`)。
@@ -273,12 +297,12 @@ path &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;変換する画像のパス (JPG,
 | `/file <file>` | ファイルを送信します（テキストベースのファイルのみ。file を省略すると Finderまたはexplorerから選択） |
 | `/show` | 最新のファイルの中身を表示します |
 | `/download <raw または png>` | 最新のファイルを .txt または .png として保存します |
-| `/generate <path> <gray または color> <width> <factor>` | すぐに ASCII ART を生成します（path を省略すると Finderまたはexplorerから選択） |
+| `/generate <path> <gray または color> <width> <factor> <normal / block / impact>` | すぐに ASCII ART を生成します（path を省略すると Finderまたはexplorerから選択、文字を省略すると normal） |
 | `/clear` | 画面の表示を消して綺麗にします（自分の画面のみ） |
 | `/user <名前>` | 指定したユーザーがオンラインか確認します |
 | `/exit` | チャットから退出します |
 
-`<factor>` を省略した場合は 0.55 になります。Web版ではファイルパスが使えないため、`/generate` と `/file` の指定方法だけが変わります（詳細は「[使えるコマンド](#使えるコマンド)」を参照）。
+`<factor>` を省略した場合は 0.55 になります。メニュー1・2と `/generate` で作ったアートの先頭には、使った文字の種類を表す見えない識別子（幅ゼロの文字2つ）が入ります。メニュー4と `/download png` はこれを読んで、自動で正しい文字の種類で画像に戻します（識別子がない場合、メニュー4は文字を選ばせ、`/download png` は normal で戻します）。Web版ではファイルパスが使えないため、`/generate` と `/file` の指定方法だけが変わります（詳細は「[使えるコマンド](#使えるコマンド)」を参照）。
 
 **メニュー6（BLE）では `/file` `/show` `/download` `/generate` は使えません。** BLE は1回に送れるデータ量が20〜182バイトしかなく、ASCII ART の転送に向かないためです。これらを入力すると `[System]/file はBLEでは未対応です` と表示され、`/cmd` の一覧からも省かれます。残りの `/cmd` `/help` `/user` `/clear` `/exit` と通常の発言は5番と同じように使えます。
 

@@ -63,7 +63,8 @@ class LineEditor:
     画面の状態をここで持っておけば、いつでも正しく描き直せる。
 
     できる編集は文字の追加、Backspace、Ctrl-U (全消去)、Ctrl-W (1語消去) だけ。
-    矢印キーなどのエスケープシーケンスは読み捨てる。
+    ↑↓ で Enter を押した過去の行を呼び出せる (履歴は終了すると消える)。
+    それ以外の矢印キーなどのエスケープシーケンスは読み捨てる。
     """
 
     def __init__(self):
@@ -72,6 +73,26 @@ class LineEditor:
         self._buf = []
         self._rows = 0        # 入力欄の描画で使っている行数 - 1 (カーソルの行)
         self._cancel = threading.Event()
+        self._history = []    # Enter で確定した行 (古い順)
+        self._pos = 0         # 表示中の履歴の位置。len(_history) なら打ちかけの行
+        self._draft = []      # ↑ を押す前に打ちかけていた行
+
+    # --- 履歴 (必ず _lock を取ってから呼ぶ) ---
+
+    def _recall(self, step):
+        """step が -1 なら1つ前、1 なら1つ後の行を入力欄に出す。"""
+        pos = self._pos + step
+        if not 0 <= pos <= len(self._history):
+            return
+        if self._pos == len(self._history):
+            self._draft = self._buf
+        self._pos = pos
+        # Backspace で履歴や打ちかけの行が変わらないように、コピーを編集する
+        line = self._draft if pos == len(self._history) else self._history[pos]
+        self._buf = list(line)
+        self._erase()
+        self._draw()
+        sys.stdout.flush()
 
     # --- 描画 (必ず _lock を取ってから呼ぶ) ---
 
@@ -123,6 +144,8 @@ class LineEditor:
         with self._lock:
             self._prompt = prompt
             self._buf = []
+            self._pos = len(self._history)
+            self._draft = []
             self._draw()
             sys.stdout.flush()
         termios.tcsetattr(fd, termios.TCSADRAIN, new)
@@ -144,11 +167,18 @@ class LineEditor:
                         if len(esc) == 2 and c not in "[O":
                             esc = None
                         elif len(esc) >= 3 and (esc[1] == "O" or "@" <= c <= "~"):
+                            # ↑ は ESC [ A か ESC O A、↓ は末尾が B
+                            if esc[2:] in ("A", "B"):
+                                with self._lock:
+                                    self._recall(-1 if c == "A" else 1)
                             esc = None
                         continue
                     with self._lock:
                         if c in "\r\n":
                             line = "".join(self._buf)
+                            # 空行と、直前と同じ行は履歴に残さない
+                            if line.strip() and self._history[-1:] != [line]:
+                                self._history.append(line)
                             sys.stdout.write("\n")
                             sys.stdout.flush()
                             self._prompt = None
@@ -413,7 +443,8 @@ async def send_messages(transport, my_name, full_id, room_name, absolute_id):
                                 with open(temp_txt, "w", encoding="utf-8") as f:
                                     f.write(save)
 
-                                functions.ascii_to_image(temp_txt, functions.ASCII_CHARS_NORMAL)
+                                # 識別子があればその CHARS で、なければ normal で戻す
+                                functions.ascii_to_image(temp_txt)
 
                                 if os.path.exists("Generated-photos.png"):
                                     if os.path.exists(filename):
@@ -441,6 +472,7 @@ async def send_messages(transport, my_name, full_id, room_name, absolute_id):
                 display_name = file
                 if not file:
                     # 入力を待っている間も受信は続けたいので、ダイアログは別スレッドで開く
+                    loop = asyncio.get_running_loop()
                     file = await loop.run_in_executor(None, functions.choose_file_gui)
                     if not file:
                         print(f"\r[System]ファイルが選択されませんでした")
@@ -594,9 +626,12 @@ async def connect_and_run(my_name, room_name, room_password, absolute_id, rejoin
         receive_task = asyncio.create_task(receive_messages(transport, my_name, full_id, real_room_id, absolute_id))
         send_task = asyncio.create_task(send_messages(transport, my_name, full_id, real_room_id, absolute_id))
 
-        result = await send_task
-        receive_task.cancel()
-        return result
+        try:
+            return await send_task
+        finally:
+            # 送信側がエラーで終わっても先に受信を止める。止めないと接続を閉じる途中で
+            # 「接続が切れました」と表示され、本当の原因が切断に見えてしまう
+            receive_task.cancel()
 
 
 def prompt_room_info():
@@ -661,7 +696,11 @@ def start():
 async def instant_generate(msg, my_name, full_id, room_name, transport):
     try:
         parts = msg.split()
-        usage = f"\r[System]コマンド: /generate <path> <[gray/color]> <width> <factor>"
+        usage = f"\r[System]コマンド: /generate <path> <[gray/color]> <width> <factor> <[normal/block/impact]>"
+        # 文字 (CHARS) は最後に書く。省略時は normal
+        chars = functions.ASCII_CHARS_NORMAL
+        if len(parts) >= 2 and parts[-1].lower() in functions.CHARS_BY_NAME:
+            chars = functions.CHARS_BY_NAME[parts.pop().lower()]
         # path を省略した場合 (2番目が gray/color) はダイアログで選ばせる
         path_omitted = len(parts) >= 2 and parts[1] in ("gray", "color")
         if path_omitted:
@@ -710,7 +749,7 @@ async def instant_generate(msg, my_name, full_id, room_name, transport):
         if color == "gray":
             resized_gray = cv2.resize(gray, (size, height))
             pixels = resized_gray.flatten().astype(int)
-            result = functions.gray_generator(functions.ASCII_CHARS_NORMAL, pixels, size)
+            result = functions.embed_chars_id(functions.gray_generator(chars, pixels, size), chars)
             print(f"\r{result}")
             await uploaded(result, f"{display_name} の白黒ASCII ART", room_name, full_id, transport, msg)
 
@@ -719,7 +758,8 @@ async def instant_generate(msg, my_name, full_id, room_name, transport):
             resized_gray = cv2.resize(gray, (size, height))
             pixels_rgb = resized_rgb.reshape(-1, 3).astype(int)
             pixels_gray = resized_gray.flatten().astype(int)
-            result = functions.rgb_generator(functions.ASCII_CHARS_NORMAL, pixels_rgb, pixels_gray, size)
+            result = functions.embed_chars_id(
+                functions.rgb_generator(chars, pixels_rgb, pixels_gray, size), chars)
             print(f"\r{result}")
             await uploaded(result, f"{display_name}のカラーASCII ART", room_name, full_id, transport, msg)
         else:

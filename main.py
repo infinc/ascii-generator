@@ -157,6 +157,15 @@ else:
             path = functions.gain_path(".txt", "grayASCII.txt")
             mime_type, _ = mimetypes.guess_type(path)
             if mime_type == 'text/plain':
+                try:
+                    with open(path, 'r', encoding='utf-8') as f:
+                        detected = functions.detect_chars(f.read())
+                except (OSError, UnicodeDecodeError):
+                    detected = None
+                if detected is not None:
+                    print(f"識別子から {functions.chars_name(detected)} を検出しました")
+                    functions.ascii_to_image(path, detected)
+                    sys.exit()
                 functions.ascii_chars_list()
                 print("画像に変換するには、生成に使用された文字の種類を選ぶ必要があります")
                 choose = input("文字を選んでください: ")
