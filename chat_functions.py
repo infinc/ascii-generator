@@ -264,7 +264,37 @@ _CAP_FOR_CMD = {
     "/download": "supports_files",
     "/generate": "supports_generate",
     "/user": "supports_user_lookup",
+    "/who": "supports_user_lookup",
 }
+
+# /who の返事を待つ秒数。この間に届いた /opwhohere を一覧にする
+WHO_WAIT_SECONDS = 2.0
+# /who の集計中だけ set になる。None なら集計していない
+_who_replies = None
+
+
+async def collect_who(transport, room_name, full_id, wait=WHO_WAIT_SECONDS):
+    """部屋に /opwho を送り、返事をくれた参加者を一覧表示する。"""
+    global _who_replies
+    if _who_replies is not None:
+        print(f"\r[System]参加者を確認しています。しばらくお待ちください")
+        return
+    _who_replies = set()
+    try:
+        print(f"\r[System]部屋の参加者を確認しています...")
+        try:
+            await transport.send({"to": room_name, "id": full_id, "message": "/opwho"})
+        except chat_transport.TransportClosed:
+            notify_disconnected()
+            return
+        await asyncio.sleep(wait)
+        members = sorted(_who_replies)
+    finally:
+        _who_replies = None
+    show_incoming(f"[System]現在の参加者 ({len(members) + 1}人):")
+    show_incoming(f"[System]  {full_id} (あなた)")
+    for member in members:
+        show_incoming(f"[System]  {member}")
 
 
 def reset_disconnected():
@@ -334,6 +364,19 @@ async def receive_messages(transport, my_name, full_id, room_name, absolute_id):
                     requester = msg.split(" ", 1)[1].strip()
                     if full_id == requester:
                         show_incoming(f"[System]{sender} は現在オンラインです", full_id)
+                    continue
+                elif msg.strip() == "/opwho":
+                    if transport.supports_user_lookup:
+                        await transport.send({
+                            "to": room_name,
+                            "id": full_id,
+                            "message": f"/opwhohere {sender}"
+                        })
+                    continue
+                elif msg.startswith("/opwhohere "):
+                    requester = msg.split(" ", 1)[1].strip()
+                    if full_id == requester and _who_replies is not None:
+                        _who_replies.add(sender)
                     continue
                 elif msg.startswith("/opsyncsave\n"):
                     save = msg.split("\n", 1)[1]
@@ -408,6 +451,12 @@ async def send_messages(transport, my_name, full_id, room_name, absolute_id):
 
             elif msg.strip() == "/clear":
                 functions.clear_screen()
+
+            elif msg.strip() == "/who":
+                # 返事を待つ間も入力できるよう、集計は別タスクで行う
+                task = asyncio.create_task(collect_who(transport, room_name, full_id))
+                _background_sends.add(task)
+                task.add_done_callback(_background_sends.discard)
 
             elif msg.strip() == "/generate" or msg.startswith("/generate "):
                 await instant_generate(msg, my_name, full_id, room_name, transport)

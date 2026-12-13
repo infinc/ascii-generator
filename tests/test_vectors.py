@@ -58,6 +58,15 @@ class ConvertTest(unittest.TestCase):
             got = functions.rgb_generator(v["chars"], rgb, v["gray"], v["width"])
             self.assertEqual(got, v["output"])
 
+    def test_chars_id(self):
+        for v in VECTORS["chars_id"]:
+            chars = functions.CHARS_BY_NAME[v["chars_name"]]
+            self.assertEqual(functions.embed_chars_id(v["art"], chars, v["reversal"], v["border"]), v["tagged"])
+            self.assertEqual(functions.detect_chars(v["tagged"]), chars)
+            self.assertEqual(functions.detect_reversal(v["tagged"]), v["reversal"])
+            self.assertEqual(functions.detect_border(v["tagged"]), v["border"])
+            self.assertEqual(functions.strip_chars_id(v["tagged"]), v["art"])
+
 
 if __name__ == "__main__":
     unittest.main()

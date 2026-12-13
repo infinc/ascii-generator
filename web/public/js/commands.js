@@ -6,7 +6,7 @@ import { sendPayload, sendFrames } from "./protocol.js";
 import { splitMessage, MAX_TRANSFER_BYTES, MAX_FRAME_BYTES } from "./chunk.js";
 import { imageToAscii, isImageFile } from "./image.js";
 import { isHeic } from "./heic.js";
-import { ASCII_CHARS_NORMAL, asciiToImage, stripAnsi } from "./ascii.js";
+import { ASCII_CHARS_NORMAL, CHARS_BY_NAME, asciiToImage, embedCharsId, stripAnsi } from "./ascii.js";
 
 // Achex は1回の送信が 64KiB を超えると接続を切る (README 参照)。
 // ファイルの共有 (/opsyncsave) は chunk.js で分割して送るが、普通の発言は分割しない。
@@ -24,8 +24,9 @@ export const COMMANDS = [
     { cmd: "/file", desc: "ファイルを送信します(テキストベースのファイルのみ)" },
     { cmd: "/show", desc: "最新のファイルの中身を表示します" },
     { cmd: "/download <[raw/png]>", desc: "最新のファイルを .txt(そのまま) もしくは .png(写真に変換)して保存します" },
-    { cmd: "/generate <[gray/color]> <width> <factor>", desc: "すぐにASCII ARTを生成します(factor省略時=0.55)" },
+    { cmd: "/generate <[gray/color]> <width> <factor> <[normal/block/impact]>", desc: "すぐにASCII ARTを生成します(factor省略時=0.55、文字省略時=normal)" },
     { cmd: "/user <user_nameid>", desc: "相手がオンラインか確認します" },
+    { cmd: "/who", desc: "部屋にいる参加者を一覧表示します" },
     { cmd: "/clear", desc: "チャットの表示を消して画面を綺麗にします" },
     { cmd: "/exit", desc: "退出します" },
 ];
@@ -114,9 +115,16 @@ async function uploaded(ctx, content, displayName, originalMsg) {
 
 async function cmdGenerate(ctx, msg) {
     const parts = msg.trim().split(/\s+/);
+    // 文字 (CHARS) は最後に書く。省略時は normal — Python 版の instant_generate と同じ解釈
+    let chars = ASCII_CHARS_NORMAL;
+    const last = parts[parts.length - 1].toLowerCase();
+    if (parts.length >= 2 && Object.hasOwn(CHARS_BY_NAME, last)) {
+        chars = CHARS_BY_NAME[last];
+        parts.pop();
+    }
     // factor は省略可 (省略時は 0.55) — Python 版と揃える
     if (parts.length !== 3 && parts.length !== 4) {
-        ui.logSystem("コマンド: /generate <[gray/color]> <width> <factor>");
+        ui.logSystem("コマンド: /generate <[gray/color]> <width> <factor> <[normal/block/impact]>");
         return;
     }
     const mode = parts[1];
@@ -150,7 +158,8 @@ async function cmdGenerate(ctx, msg) {
     try {
         // HEIC は初回だけ 1.4MB のデコーダ (libheif) を読み込むので、その旨を出す
         ui.setBusy(isHeic(file) ? "HEICを復号しています… (初回はデコーダの読み込みに少し時間がかかります)" : "生成中…");
-        result = await imageToAscii(file, mode, size, correctionFactor, ASCII_CHARS_NORMAL);
+        // 生成に使った文字の識別子を先頭に埋め込む (/download png とメニュー4がこれで戻す)
+        result = embedCharsId(await imageToAscii(file, mode, size, correctionFactor, chars), chars);
     } catch (e) {
         ui.logError(e.message);
         return;
@@ -207,6 +216,7 @@ function cmdDownload(ctx, msg) {
         if (filename.endsWith(".txt")) filename = filename.slice(0, -4) + ".png";
         else if (!filename.endsWith(".png")) filename += ".png";
 
+        // 識別子があればその文字で、無ければ normal で戻す
         asciiToImage(ctx.save, ASCII_CHARS_NORMAL)
             .then((out) => {
                 if (!out) {
@@ -236,6 +246,28 @@ function cmdUser(ctx, msg) {
     }
     ui.logSystem(`${targetUser} を検索しています...`);
     sendPayload(ctx, `/user ${targetUser}`);
+}
+
+// /who の返事を待つミリ秒。この間に届いた /opwhohere を一覧にする
+export const WHO_WAIT_MS = 2000;
+
+async function cmdWho(ctx) {
+    if (ctx.whoReplies) {
+        ui.logSystem("参加者を確認しています。しばらくお待ちください");
+        return;
+    }
+    if (!sendPayload(ctx, "/opwho")) return;
+    const replies = new Set();
+    ctx.whoReplies = replies;
+    ui.logSystem("部屋の参加者を確認しています...");
+    await sleep(WHO_WAIT_MS);
+    // 待っている間に退出/再入室していたら、古い集計は捨てる
+    if (ctx.whoReplies !== replies) return;
+    ctx.whoReplies = null;
+    const members = [...replies].sort();
+    ui.logSystem(`現在の参加者 (${members.length + 1}人):`);
+    ui.logSystem(`  ${ctx.fullId} (あなた)`);
+    for (const m of members) ui.logSystem(`  ${m}`);
 }
 
 function cmdShow(ctx) {
@@ -269,6 +301,7 @@ export async function dispatch(ctx, msg) {
     }
     if (bare === "/file") return await cmdFile(ctx, msg);
     if (bare === "/show") return cmdShow(ctx);
+    if (bare === "/who") return await cmdWho(ctx);
 
     // 引数を取るコマンドは前方一致のまま (引数なしで打つと使い方を表示する)
     if (msg.startsWith("/generate")) return await cmdGenerate(ctx, msg);

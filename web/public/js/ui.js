@@ -1,4 +1,5 @@
 import { ansiToCanvas, hasAnsi, stripAnsiEscapes } from "./ansi.js";
+import { stripCharsId } from "./ascii.js";
 
 const el = {};
 let stagedFile = null;
@@ -114,7 +115,8 @@ export function artBlock(text) {
 }
 
 export function logArt(text) {
-    append(artBlock(text));
+    // 幅ゼロの識別子は canvas 描画で1列に数えられるので、表示の前に取り除く
+    append(artBlock(stripCharsId(text)));
 }
 
 export function setRoute(text) {
