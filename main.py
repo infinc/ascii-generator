@@ -18,7 +18,17 @@ def parse_cli_args(argv):
     parser.add_argument("--factor", type=float, default=0.55, help="補正係数(デフォルト=0.55、指定なし=0.55)")
     parser.add_argument("--width", type=int, default=None, help="出力の横幅(指定なし=画像の横幅)")
     parser.add_argument("--save", action="store_true", help="生成したASCII ARTをgenerated-art.txtとして保存(指定なし=保存しない)")
+    parser.add_argument("--reversal", action="store_true", help="明暗を反転して生成")
+    parser.add_argument("--edge", action="store_true", help="生成したASCII ARTに輪郭線を追加")
+    parser.add_argument("--html", action="store_true", help="生成したASCII ARTをgenerated-art.htmlとして保存")
+    parser.add_argument("--clipboard", action="store_true", help="生成したASCII ARTをクリップボードにコピー")
+    parser.add_argument("--border", action="store_true", help="生成したASCII ARTの周りを枠線で囲む")
     return parser.parse_args(argv)
+
+
+def cli_options(args):
+    """CLI の引数を、対話入力のオプションと同じ set にする。"""
+    return {name for name in ("save", "reversal", "edge", "html", "clipboard", "border") if getattr(args, name)}
 
 
 def run_cli(argv):
@@ -43,33 +53,47 @@ def run_cli(argv):
         print("エラー: --widthは1以上の整数で指定してください。")
         sys.exit(1)
 
+    opts = cli_options(args)
     try:
-        gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
-        orig_height, orig_width = gray.shape
+        orig_height, orig_width = img.shape[:2]
         width = args.width if args.width is not None else orig_width
         new_height = math.ceil(orig_height * (width / orig_width) * args.factor)
-
-        if args.color:
-            rgb = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
-            resized_rgb = cv2.resize(rgb, (width, new_height))
-            resized_gray = cv2.resize(gray, (width, new_height))
-            pixels_rgb = resized_rgb.reshape(-1, 3).astype(int)
-            pixels_gray = resized_gray.flatten().astype(int)
-            result = functions.rgb_generator(functions.ASCII_CHARS_NORMAL, pixels_rgb, pixels_gray, width)
-        else:
-            resized_gray = cv2.resize(gray, (width, new_height))
-            pixels = resized_gray.flatten().astype(int)
-            result = functions.gray_generator(functions.ASCII_CHARS_NORMAL, pixels, width)
+        result = functions.generate_art(img, width, new_height, functions.ASCII_CHARS_NORMAL, args.color,
+                                        reversal="reversal" in opts, edge="edge" in opts,
+                                        border="border" in opts)
     except Exception as e:
         print(f"エラー: {e}")
         sys.exit(1)
 
     print(result)
+    functions.output_art(result, opts)
 
-    if args.save:
-        with open("generated-art.txt", "w", encoding="utf-8") as f:
-            f.write(result)
-        print(f"{os.path.abspath('generated-art.txt')} として保存しました")
+
+# メニュー1・2 で入力できるオプション
+IMAGE_OPTIONS = ("save", "clipboard", "edge", "html", "reversal", "border")
+# メニュー3 で入力できるオプション (保存先は play / save で別に聞く)
+GIF_OPTIONS = ("edge", "reversal", "border")
+
+
+def image_menu(color):
+    """メニュー1 (白黒) と 2 (カラー)。"""
+    path = functions.gain_path(".jpg .jpeg .png .webp .heic", "sample.jpg")
+    if not functions.is_image_path(path):
+        print("エラー: 未対応のファイル、または拡張子の可能性があります。")
+        print("生成中止")
+        sys.exit()
+    img = functions.read_image(path)
+    if img is None:
+        print(f"エラー: {path} を読み込めませんでした。パスを確認してください。")
+        print("生成中止")
+        sys.exit()
+    height, width = img.shape[:2]
+    print("この画像の比率は(横:縦)" + str(width) + ":" + str(height))
+    width, height = functions.change_size_function(width, height)
+    chars = functions.select_chars()
+    opts = functions.read_options(IMAGE_OPTIONS, "save clipboard edge")
+    functions.image_to_ascii(img, width, height, chars, color, opts)
+    print("生成成功")
 
 
 if len(sys.argv) > 1:
@@ -82,43 +106,10 @@ else:
 
     match functions.user_choice():
         case 1:
-            path = functions.gain_path(".jpg .jpeg .png .webp .heic", "sample.jpg")
-            if functions.is_image_path(path):
-                img = functions.read_image(path)
-                if img is None:
-                    print(f"エラー: {path} を読み込めませんでした。パスを確認してください。")
-                    print("生成中止")
-                    sys.exit()
-                gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
-                height, width = gray.shape
-                print("この画像の比率は(横:縦)" + str(width) + ":" + str(height))
-                width, height = functions.change_size_function(width, height)
-                functions.image_to_ascii_gray(gray, width, height)
-                print("生成成功")
-            else:
-                print("エラー: 未対応のファイル、または拡張子の可能性があります。")
-                print("生成中止")
-                sys.exit()
+            image_menu(color=False)
 
         case 2:
-            path = functions.gain_path(".jpg .jpeg .png .webp .heic", "sample.jpg")
-            if functions.is_image_path(path):
-                img = functions.read_image(path)
-                if img is None:
-                    print(f"エラー: {path} を読み込めませんでした。パスを確認してください。")
-                    print("生成中止")
-                    sys.exit()
-                gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
-                rgb = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
-                height, width = gray.shape
-                print("この画像の比率は(横:縦)" + str(width) + ":" + str(height))
-                width, height = functions.change_size_function(width, height)
-                functions.image_to_ascii_rgb(gray, rgb, width, height)
-                print("生成成功")
-            else:
-                print("エラー: 未対応のファイル、または拡張子の可能性があります。")
-                print("生成中止")
-                sys.exit()
+            image_menu(color=True)
 
         case 3:
             path = functions.gain_path(".gif", "")
@@ -147,7 +138,29 @@ else:
                     print("生成中止")
                     sys.exit()
                 sleep_time = (1.0 / fps) * skip_frames if fps > 0 else 0.05
-                functions.gif_to_ascii_gray(width, height, cap, sleep_time)
+
+                mode = input("1: 白黒 / 2: カラー を選択: ").strip()
+                if mode not in ("1", "2"):
+                    print("エラー: 1、又は2を選択してください")
+                    print("デフォルトで1を選択します")
+                    mode = "1"
+                chars = functions.select_chars()
+
+                action = input("動画を再生しますか？それとも保存しますか？[play:save]: ").strip().lower()
+                if action not in ("play", "save"):
+                    print("エラー: play、又はsaveを入力してください")
+                    print("生成中止")
+                    sys.exit()
+                opts = functions.read_options(GIF_OPTIONS, "edge reversal")
+
+                if action == "play":
+                    functions.play_gif_ascii(cap, width, height, chars, mode == "2", opts,
+                                             sleep_time, skip_frames)
+                else:
+                    if functions.save_ascii_gif(cap, width, height, chars, mode == "2", opts,
+                                                sleep_time * 1000, skip_frames) is None:
+                        print("生成中止")
+                        sys.exit()
                 print("生成成功")
             else:
                 print("エラー: 未対応のファイル、または拡張子の可能性があります。")
@@ -157,6 +170,15 @@ else:
             path = functions.gain_path(".txt", "grayASCII.txt")
             mime_type, _ = mimetypes.guess_type(path)
             if mime_type == 'text/plain':
+                try:
+                    with open(path, 'r', encoding='utf-8') as f:
+                        detected = functions.detect_chars(f.read())
+                except (OSError, UnicodeDecodeError):
+                    detected = None
+                if detected is not None:
+                    print(f"識別子から {functions.chars_name(detected)} を検出しました")
+                    functions.ascii_to_image(path, detected)
+                    sys.exit()
                 functions.ascii_chars_list()
                 print("画像に変換するには、生成に使用された文字の種類を選ぶ必要があります")
                 choose = input("文字を選んでください: ")

@@ -5,6 +5,69 @@ export const ASCII_CHARS_BLOCK = " ░▒▓█";
 export const ASCII_CHARS_NORMAL = " .:-=+*#%@";
 export const ASCII_CHARS_IMPACT = " .'`^\",:;Il!i><~+_-?][}{1)(|\\/tfjrxnuvczXYUJCLQ0OZmwqpdbkhao*#MW&8%B@$";
 
+export const CHARS_BY_NAME = {
+    normal: ASCII_CHARS_NORMAL,
+    block: ASCII_CHARS_BLOCK,
+    impact: ASCII_CHARS_IMPACT,
+};
+
+// functions.py の識別子と同じ形式。アートの先頭に「目印 + CHARS の ID (+ 反転・枠線の印)」を付ける。
+// どれも幅ゼロの文字なので、表示されるアートの見た目は変わらない。
+export const CHARS_ID_MARKER = "\u2063";
+export const CHARS_ID_REVERSAL = "\u2060";
+// 4文字目 (任意): 周りを枠線で囲んだ (Python 版の border オプション)
+export const CHARS_ID_BORDER = "\u2062";
+const CHARS_ID_CHAR = { normal: "\u200b", block: "\u200c", impact: "\u200d" };
+const CHARS_ID_RE = /\u2063[\u200b\u200c\u200d]?\u2060?\u2062?/g;
+
+export function charsName(chars) {
+    for (const [name, value] of Object.entries(CHARS_BY_NAME)) {
+        if (value === chars) return name;
+    }
+    return null;
+}
+
+/** functions.py: strip_chars_id */
+export function stripCharsId(text) {
+    return text.replace(CHARS_ID_RE, "");
+}
+
+/** functions.py: embed_chars_id */
+export function embedCharsId(art, chars, reversal = false, border = false) {
+    const name = charsName(chars);
+    if (name === null) return art;
+    const flags = (reversal ? CHARS_ID_REVERSAL : "") + (border ? CHARS_ID_BORDER : "");
+    return CHARS_ID_MARKER + CHARS_ID_CHAR[name] + flags + stripCharsId(art);
+}
+
+/** functions.py: detect_chars。識別子が無ければ null */
+export function detectChars(text) {
+    const i = text.indexOf(CHARS_ID_MARKER);
+    if (i === -1 || i + 1 >= text.length) return null;
+    for (const [name, c] of Object.entries(CHARS_ID_CHAR)) {
+        if (text[i + 1] === c) return CHARS_BY_NAME[name];
+    }
+    return null;
+}
+
+/** functions.py: detect_reversal */
+export function detectReversal(text) {
+    const i = text.indexOf(CHARS_ID_MARKER);
+    return i !== -1 && text[i + 2] === CHARS_ID_REVERSAL;
+}
+
+/** functions.py: detect_border */
+export function detectBorder(text) {
+    const i = text.indexOf(CHARS_ID_MARKER);
+    return i !== -1 && text.slice(i + 2, i + 4).includes(CHARS_ID_BORDER);
+}
+
+/** functions.py: strip_border。上下の行と、各行の左右の1文字を取り除く */
+export function stripBorder(lines) {
+    if (lines.length < 2) return lines;
+    return lines.slice(1, -1).map((l) => (l.startsWith("|") && l.endsWith("|") ? l.slice(1, -1) : l));
+}
+
 const ANSI_RE = /\x1b\[[0-9;]*m/g;
 
 /** ANSI エスケープを取り除く (chat_functions.py の /download raw と同じ) */
@@ -57,11 +120,17 @@ export function rgbGenerator(chars, pixelsRgb, pixelsGray, width) {
  * 戻り値: { blob, width, height } / 中身が空なら null
  */
 export async function asciiToImage(text, chars) {
+    // 識別子があればそれを優先する (無ければ引数の chars、それも無ければ normal)
+    chars = detectChars(text) || chars || ASCII_CHARS_NORMAL;
+    const reversal = detectReversal(text);
     // Python の readlines() は末尾の改行で空行を生まないので、末尾の "" を1つだけ落とす
-    const lines = text.split("\n");
+    // 幅ゼロの識別子は1列に数えられてしまうので、幅を測る前に取り除く
+    let lines = stripCharsId(text).split("\n");
     if (lines.length > 0 && lines[lines.length - 1] === "") {
         lines.pop();
     }
+    // 枠線は絵の一部ではないので、取り除いてから画像にする
+    if (detectBorder(text)) lines = stripBorder(lines);
     if (lines.length === 0) return null;
 
     const newHeight = lines.length;
@@ -74,7 +143,9 @@ export async function asciiToImage(text, chars) {
     const numChars = chars.length;
     const charToGray = new Map();
     for (let i = 0; i < numChars; i++) {
-        charToGray.set(chars[i], Math.trunc((i / (numChars - 1)) * 255));
+        const v = Math.trunc((i / (numChars - 1)) * 255);
+        // 反転して生成したアートは、明るさを元に戻してから画像にする
+        charToGray.set(chars[i], reversal ? 255 - v : v);
     }
 
     const img = new ImageData(newWidth, newHeight);
@@ -118,7 +189,7 @@ export async function asciiToImage(text, chars) {
                     const p = (y * newWidth + x) * 4;
                     if (currentColor === null) {
                         data[p] = grayVal; data[p + 1] = grayVal; data[p + 2] = grayVal;
-                    } else if (char === " " || grayVal === 0) {
+                    } else if (grayVal === 0) {
                         data[p] = 0; data[p + 1] = 0; data[p + 2] = 0;
                     } else {
                         data[p] = currentColor[0]; data[p + 1] = currentColor[1]; data[p + 2] = currentColor[2];

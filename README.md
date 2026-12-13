@@ -1,7 +1,7 @@
 # ASCII ART GENERATOR
 画像とアスキーアートの変換に特化したツールです。加えて、パブリックなWebSocketサービスである`achex`を使用してチャットすることもできます。
 
-webサイトはこちら -> **https://chat.infinc.workers.dev/**
+webサイトはこちら -> **https://chat.infinc.net**
 
 ---
 
@@ -18,6 +18,18 @@ webサイトはこちら -> **https://chat.infinc.workers.dev/**
 `sample.jpg`を補正係数0.55、横幅100でカラーアスキーアートに変換し、その後画像に再変換した画像 `colorConvert.png`
 
 <img width="100" height="134" alt="Image" src="https://github.com/user-attachments/assets/c9cedeb7-227e-4fba-9ead-95a638362cbb" />
+
+通常の対話での生成例
+
+<img width="400" height="250" alt="sample" src="https://github.com/user-attachments/assets/cedd4598-7e18-4538-aa7d-208fdac707cc" />
+
+コマンドライン引数を用いた生成例
+
+<img width="400" height="250" alt="commandline" src="https://github.com/user-attachments/assets/3f66be7a-5532-4436-8d6b-3d1beeecbd0b" />
+
+achexを用いたチャットの画面
+
+<img width="400" height="250" alt="chat" src="https://github.com/user-attachments/assets/9bf8803f-9c76-4d78-87ea-4b7b7f47c38e" />
 
 ---
 
@@ -54,15 +66,43 @@ deactivate
 ## 各項目の概要
 ### 1. 画像から白黒のASCII ARTを生成
 - 画像ファイル（JPG, JPEG, PNG, WEBP, HEIC）を読み込み、白黒のアスキーアートを生成・表示します。
-- サイズの変更、文字の濃淡（文字セット）の選択、結果のテキストファイルへの保存（`generated-art.txt`）ができます。
+- パス・サイズ・文字の濃淡（文字セット）は今まで通り1つずつ聞かれます。そのあと、残りの設定を**オプションとして1行でまとめて**入力します（何も付けない場合は空白のままEnter）。
+
+```
+他にオプションをつける場合は入力してください。(必要ない場合は空白でEnter)
+例: save clipboard edge
+save ... 生成したASCII ARTをgenerated-art.txtとして保存
+clipboard ... 生成したASCII ARTをクリップボードに保存
+edge ... 生成したASCII ARTに輪郭線を追加
+html ... 生成したASCII ARTをHTMLとして保存
+reversal ... 明暗を反転して生成
+border ... 生成したASCII ARTの周りを枠線で囲む
+選択:
+```
+
+| オプション | 内容 |
+| --- | --- |
+| `save` | `generated-art.txt` として保存します（以前の「.txtとしてASCII ARTを保存しますか?[y:n]」の代わり） |
+| `clipboard` | クリップボードにコピーします。カラーは色のエスケープシーケンスごとコピーされるので、ターミナルや `.txt` に貼れば色付きのまま使えます |
+| `edge` | 輪郭を検出し、輪郭の向きに合わせて `-` `\|` `/` `\` の線を描き足します |
+| `html` | 色を保ったまま `generated-art.html` として保存します。ブラウザで開くとターミナルと同じ見た目で表示されます |
+| `reversal` | 明暗を反転します。白い背景のターミナルや印刷向けです。カラーの場合も色はそのままで、文字の濃さだけが反転します |
+| `border` | 生成したASCII ARTの周りを `\|` `-` `/` `\` の枠線で囲みます。表示・`save`・`html`・`clipboard` のすべてに枠線が付きます（枠線には色を付けません） |
+
+- 知らないオプションは「使えないオプションのため無視します」と表示して読み飛ばします。
+- クリップボードは macOS では `pbcopy`、Windows では PowerShell の `Set-Clipboard`、Linux では `wl-copy` / `xclip` / `xsel` を使います（追加のインストールは不要ですが、Linux ではどれか1つが必要です）。
 
 ### 2. 画像からカラーのASCII ARTを生成
 - 画像ファイル（JPG, JPEG, PNG, WEBP, HEIC）をカラーのアスキーアートに変換します。
 - RGBで色を表現し、色の付いたアスキーアートを表示できます。テキストファイルとしても保存でき、保存したファイルは文字を判別できませんが、画像に再変換できます。
+- オプションの入力は1番と同じです。
 
-### 3. gif画像から白黒のASCII ARTに変換し再生
-- GIF動画ファイルを読み込み、ターミナル上でアスキーアートとしてアニメーション再生します。
-- フレームのスキップ数（再生速度）を調整できます。停止するには `Ctrl + C` を押します。
+### 3. gif画像をASCII ARTに変換し、再生または保存
+- GIF動画ファイルを読み込み、アスキーアートとしてターミナルで再生するか、アニメGIFとして保存します。
+- パス → サイズ → スキップするフレーム数 → 白黒/カラー → 文字セット → `play` / `save` → オプション（`edge` `reversal` `border`）の順に入力します。`border` を付けると、再生中の各フレームと保存したGIFの各フレームが枠線で囲まれます。
+- `play` … ターミナル上でループ再生します。停止するには `Ctrl + C` を押します。
+- `save` … GIFを最初から最後まで1周変換し、各フレームのアスキーアートを**文字の形が見える画像**として描いたアニメGIF（`generated-art.gif`）を保存します。黒い背景に、白黒は白、カラーは元の色で文字を描きます。フォントは Menlo（macOS）、Consolas（Windows）、DejaVu Sans Mono（Linux）の順に探します。
+- 「スキップするフレーム数」で指定した枚数ごとに、実際にはフレームを1枚だけ使います（2なら1枚おき）。表示間隔もその分長くするので、再生速度は元のGIFと同じまま、描画の量が減ります。
 
 ### 4. ASCII ARTをpng画像に変換
 - アスキーアートのテキストファイル（`.txt`）を読み込み、カラーのPNG画像（`Generated-photos.png`）として復元します。
@@ -71,13 +111,10 @@ deactivate
 ### 5. Achexを使用してチャット
 - WebSocketを利用したチャットルームに参加し、他のユーザーとメッセージやファイルをやり取りできます。
 - 自分の名前、ルーム名、ルームのパスワードを設定して入室します。
-- 最初に参加する人はルーム名とパスワードを何にしてもかまいませんが、ほかの人がその部屋に参加するには同じルーム名とパスワードを入力してください。
+- 最初に参加する人はルーム名とパスワードを何にしてもかまいませんが、ほかの人がその部屋に参加するときは、同じルーム名とパスワードを入力してください。
 - チャット中に `/generate` コマンドで即座にアスキーアートを生成・共有したり、`/file` コマンドでテキストファイルを送信したり、`/download` で相手が共有したファイルを保存したりできます。
 - `/clear` と入力すると画面がスクロールし、それまでの表示を流して綺麗にできます。流れるのは自分の画面だけで、他の参加者には影響しません。
 - 利用できるコマンドの一覧はチャット内で `/cmd` と入力すると確認できます。
-
-
-<img width="437" height="420" alt="Image" src="https://github.com/user-attachments/assets/ace6ac77-8f6c-48dd-9eb5-ced466c34860" />
 
 ### 6. BLEを使用してチャット（インターネット不要）
 - Bluetooth Low Energy だけで近くの端末とチャットします。インターネットにもサーバーにも一切接続しません。
@@ -89,7 +126,7 @@ deactivate
 - パスワードを間違えた場合は「認証に失敗」ではなく **「部屋が見つかりませんでした」** になります（探している UUID 自体が変わるため）。
 - 同時に参加できるのは**ホストを除いて4人まで**です。Bluetooth コントローラが同時に受けられる接続数に限りがあるため、5人目は「部屋が満員です」と断ります。
 - 届く距離はおおよそ **5〜15m** です。壁を挟むと大きく短くなります。
-- **`/file` `/show` `/download` `/generate` は使えません。** BLE は1回に送れるデータ量が非常に小さく（20〜182バイト）、ASCII ART の転送には向かないためです。入力すると「BLEでは未対応です」と表示され、`/cmd` の一覧にも出ません。使えるのは通常の発言と `/user` `/cmd` `/help` `/clear` `/exit` です。
+- **`/file` `/show` `/download` `/generate` は使えません。** BLE は1回に送れるデータ量が非常に小さく（20〜182バイト）、ASCII ART の転送には向かないためです。入力すると「BLEでは未対応です」と表示され、`/cmd` の一覧にも出ません。使えるのは通常の発言と `/user` `/who` `/cmd` `/help` `/clear` `/exit` です。
 - 切断された場合の扱いは5番と同じで、`connect` と入力すると同じIDのまま再接続できます。
 
 > [!IMPORTANT]
@@ -109,9 +146,9 @@ deactivate
 
 ---
 
-## 技術的な仕組み・工夫した点
+<img width="523" height="535" alt="image" src="https://github.com/user-attachments/assets/b029acef-9d88-4822-ad5f-a1f4c9b1d752" />
 
-ここは「どう使うか」ではなく**どうやって実現しているか**をまとめた項目です。
+## 技術的な仕組み・工夫した点
 
 ### 輝度から文字へのマッピング
 
@@ -162,11 +199,11 @@ b_idx = round(b / 255 * 5)
 return 16 + (36 * r_idx) + (6 * g_idx) + b_idx
 ```
 
-各色を6段階に落とし、`16 + 36r + 6g + b` で 16〜231 の番号に変換しています (例: 純粋な赤 `(255, 0, 0)` は `196` 番)。24bitのトゥルーカラー (`\033[38;2;R;G;B`) より色数は少なくなりますが、**256色は対応しているターミナルが広く、古い環境や Windows のコンソールでも同じ見た目になります**。行末には `\033[0m` を入れて色をリセットし、色が次の行へ漏れないようにしています。
+各色を6段階に落とし、`16 + 36r + 6g + b` で 16〜231 の番号に変換しています (例: 純粋な赤 `(255, 0, 0)` は `196` 番)。24bitのトゥルーカラー (`\033[38;2;R;G;B`) より色数は少なくなりますが、**256色は対応しているターミナルが多く、古い環境や Windows のコンソールでも同じ見た目になります**。行末には `\033[0m` を入れて色をリセットし、色が次の行へ漏れないようにしています。
 
 ### ASCII ART → PNG の逆変換
 
-「画像 → アスキーアート」の逆、アスキーアート → 画像を行うのが [`functions.py`](functions.py) の `ascii_to_image` です。テキストファイルを読み込み、**1文字を1ピクセル**として画像を組み立て直します。
+「画像 → アスキーアート」の逆にあたる「アスキーアート → 画像」の変換を行うのが [`functions.py`](functions.py) の `ascii_to_image` です。テキストファイルを読み込み、**1文字を1ピクセル**として画像を組み立て直します。
 
 難しいのは、カラーのアスキーアートには文字と色情報 (エスケープシーケンス) が混ざっている点です。単純に1文字ずつ読むと `\033[38;5;196m` の `3` や `8` まで絵の一部として扱ってしまいます。そこで、**正規表現の分割にキャプチャグループを使い、区切り文字自体も結果に残す**ようにしました。
 
@@ -200,6 +237,34 @@ img_array = cv2.resize(img_array, (new_width, restored_height), interpolation=cv
 ```
 
 生成時に1文字へ丸めた情報は戻らないため、これは完全な復元ではなく「アスキーアートの見た目をそのまま画像にしたもの」です。それでも、色付きのアスキーアートを受け取った相手が、チャット中に `/download png` と打つだけで画像として保存できます。
+
+### 文字セットの識別子 (幅ゼロの文字)
+
+逆変換では、生成に使った文字セットが分からないと明るさを正しく戻せません。たとえば block で作ったアートを normal で戻すと、`░▒▓█` はどれも normal に含まれない文字なので、全部が黒になります。以前はメニュー4で毎回選ばせ、`/download png` は normal に決め打ちしていました。
+
+そこで、メニュー1・2、CLI、`/generate`（Python版・Web版とも）で作るアートの先頭に、**使った文字セットを表す識別子**を埋め込んでいます ([`functions.py`](functions.py) の `embed_chars_id` / `detect_chars` / `detect_reversal`、Web版は [`ascii.js`](web/public/js/ascii.js) に同じものを移植)。識別子は2〜4文字で、どれも表示幅がゼロの Unicode 文字です。
+
+| 位置 | 文字 | 意味 |
+| --- | --- | --- |
+| 1文字目 | `U+2063` (INVISIBLE SEPARATOR) | 識別子の目印 |
+| 2文字目 | `U+200B` / `U+200C` / `U+200D` | normal / block / impact |
+| 3文字目 (任意) | `U+2060` (WORD JOINER) | `reversal` で明暗を反転して生成した |
+| 最後 (任意) | `U+2062` (INVISIBLE TIMES) | `border` で周りを枠線で囲んだ (反転していなければ3文字目に来ます) |
+
+反転したアートをそのまま戻すと、明るい所と暗い所が逆の画像になってしまいます。反転の印があれば、メニュー4と `/download png` は明るさを反転し直してから画像にします。同じように、枠線の印があれば上下の行と各行の左右1文字（枠線）を取り除いてから画像にするので、枠線が絵に混ざりません（Web版の `/download png` も同じです）。3文字目以降がない以前の識別子もそのまま読めます。`edge` の輪郭線には印を付けていません（戻した画像に線が濃淡として少し残るだけで、絵は崩れないためです）。
+
+```python
+CHARS_ID_MARKER = "⁣"
+_CHARS_ID_CHAR = {"normal": "​", "block": "‌", "impact": "‍"}
+```
+
+この方法にしたのは次の理由からです。
+
+- 幅ゼロの文字はターミナルに表示されず列もずれないので、アートの見た目が変わりません。
+- ただの UTF-8 文字なので送信と保存で消えず、チャットの分割送信もそのまま通ります。`/download raw` は ANSI エスケープシーケンスしか消さないので、保存した `.txt` にも残り、あとからメニュー4で読めます。ANSI のエスケープシーケンスに情報を入れる方法では、`raw` で保存した時点で消えてしまいます。
+- 識別子がなければ、メニュー4は今まで通り文字を選ばせ、`/download png` は normal で戻すので、古いファイルとも共存できます。以前のバージョンの Web版で生成したアートも同じ扱いになります。
+
+`ascii_to_image` は、横幅を測る前に識別子を取り除きます。取り除かないと、幅ゼロの文字も1文字として数えられ、画像が1列ずれてしまいます。
 
 ### チャットのルームID設計
 
@@ -235,11 +300,11 @@ Web版 (`web/`) は Python版のサーバーを介さず、**変換処理をブ�
 ---
 
 ## コマンドライン引数を用いた生成
-このプログラムはコマンドライン引数による生成に対応しています。ただし、`python main.py`だけで起動すれば、従来通り対話型の生成も使用できます。
+このプログラムはコマンドライン引数による生成に対応しています。なお、`python main.py`だけで起動すれば、従来通り対話型の生成も使用できます。
 
 コマンドライン引数で行えるのは、白黒又はカラーのASCII ARTの生成だけです。画像への変換やGIFの再生、Websocketでのチャットは`python main.py`から行ってください。
 ```bash
-python main.py [-h] (--color | --gray) [--factor FACTOR] [--width WIDTH] [--save] path
+python main.py [-h] (--color | --gray) [--factor FACTOR] [--width WIDTH] [--save] [--reversal] [--edge] [--html] [--clipboard] [--border] path
 ```
 
 **【必須の値】**
@@ -256,9 +321,14 @@ path &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;変換する画像のパス (JPG,
   -h, --help&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ヘルプを表示します<br>
   --factor FACTOR&nbsp;&nbsp;&nbsp;&nbsp;補正係数(デフォルト=0.55、指定なし=0.55)<br>
   --width WIDTH&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;出力の横幅(指定なし=画像の横幅)<br>
-  --save&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;生成したASCII ARTをgenerated-art.txtとして保存(指定なし=保存しない)
+  --save&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;生成したASCII ARTをgenerated-art.txtとして保存(指定なし=保存しない)<br>
+  --reversal&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;明暗を反転して生成<br>
+  --edge&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;輪郭線を追加<br>
+  --html&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;generated-art.html として保存<br>
+  --clipboard&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;クリップボードにコピー<br>
+  --border&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;周りを枠線で囲む
 
-<img width="437" height="416" alt="Image" src="https://github.com/user-attachments/assets/651e9fbd-1380-4a50-b3ad-484c20c0899b" />
+CLI で作ったアートにも文字セット (normal) の識別子が入ります。
 
 ---
 
@@ -273,12 +343,15 @@ path &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;変換する画像のパス (JPG,
 | `/file <file>` | ファイルを送信します（テキストベースのファイルのみ。file を省略すると Finderまたはexplorerから選択） |
 | `/show` | 最新のファイルの中身を表示します |
 | `/download <raw または png>` | 最新のファイルを .txt または .png として保存します |
-| `/generate <path> <gray または color> <width> <factor>` | すぐに ASCII ART を生成します（path を省略すると Finderまたはexplorerから選択） |
+| `/generate <path> <gray または color> <width> <factor> <normal / block / impact>` | すぐに ASCII ART を生成します（path を省略すると Finderまたはexplorerから選択、文字を省略すると normal） |
 | `/clear` | 画面の表示を消して綺麗にします（自分の画面のみ） |
 | `/user <名前>` | 指定したユーザーがオンラインか確認します |
+| `/who` | 部屋にいる参加者を一覧表示します（2秒間返事を待って表示します） |
 | `/exit` | チャットから退出します |
 
-`<factor>` を省略した場合は 0.55 になります。Web版ではファイルパスが使えないため、`/generate` と `/file` の指定方法だけが変わります（詳細は「[使えるコマンド](#使えるコマンド)」を参照）。
+`<factor>` を省略した場合は 0.55 になります。メニュー1・2と `/generate` で作ったアートの先頭には、使った文字の種類（と明暗の反転・枠線の有無）を表す見えない識別子（幅ゼロの文字2〜4つ）が入ります。Web版の `/generate` も同じ識別子を入れ、Web版の `/download png` もこれを読みます。メニュー4と `/download png` はこれを読んで、自動で正しい文字の種類で画像に戻します（識別子がない場合、メニュー4は文字を選ばせ、`/download png` は normal で戻します）。Web版ではファイルパスが使えないため、`/generate` と `/file` の指定方法だけが変わります（詳細は「[使えるコマンド](#使えるコマンド)」を参照）。
+
+`/who` は部屋に `/opwho` を送り、受け取った参加者がそれぞれ返事をする仕組みです（Python版・Web版・メニュー6のBLEで使えます）。**この機能が入る前のバージョンのクライアントは返事をしないので一覧に出ず、画面に `/opwho` という発言が表示されます。** 入退室の通知（「が参加しました」「が退出しました」）は以前からあるものをそのまま使っています。
 
 **メニュー6（BLE）では `/file` `/show` `/download` `/generate` は使えません。** BLE は1回に送れるデータ量が20〜182バイトしかなく、ASCII ART の転送に向かないためです。これらを入力すると `[System]/file はBLEでは未対応です` と表示され、`/cmd` の一覧からも省かれます。残りの `/cmd` `/help` `/user` `/clear` `/exit` と通常の発言は5番と同じように使えます。
 
@@ -289,10 +362,10 @@ path &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;変換する画像のパス (JPG,
 チャット機能（メニュー5）ではパブリックなWebSocketサービスである **`achex`** (`wss://cloud.achex.ca/chat`) を利用しています。
 
 - 匿名性とセキュリティ: このサービスを利用した通信やデータの秘匿性・匿名性は高くありません。
-  **パスワード付きのルームであっても、第三者に傍受されるリスクやサーバー側にデータが経由する可能性があるため、機密情報、個人情報、パスワードなどのプライベートな情報は絶対に送信しないようご注意ください**。
+  **パスワード付きのルームであっても、第三者に傍受されるリスクや、データがサーバー側を経由する可能性があるため、機密情報、個人情報、パスワードなどのプライベートな情報は絶対に送信しないようご注意ください**。
 - ASCII ARTやfileの送信: Achexは1回に64KB（65,536バイト）を超えるデータを受け取ると接続を切ります。そのため `/file` や `/generate` で共有するデータ（と `/show` への応答）が大きいときは、**自動で複数に分割して送信し、受信側で組み立て直します**。1回に共有できるのは**5MBまで**です。
   - 送信中は進捗を表示します。途中で接続が切れた場合は送信を中止し、共有は完了しません（受信側に残った途中までのデータは60秒後に破棄されます）。受信の確認（ACK）は行っていないため、「送信完了」は相手が受け取り終えたことまでは意味しません。
-  - 分割は `/opchunk <ID> <番号> <総数>` という形式のメッセージで行います。**この機能が入る前の版のクライアントでは、分割されたデータがそのままチャットに表示されてしまう**ので、同じ部屋の参加者は新しい版を使ってください（48KB未満のデータは従来どおり1回で送るので、古い版とも互換です）。
+  - 分割は `/opchunk <ID> <番号> <総数>` という形式のメッセージで行います。**この機能が入る前のバージョンのクライアントでは、分割されたデータがそのままチャットに表示されてしまう**ので、同じ部屋の参加者は新しいバージョンを使ってください（48KB未満のデータは従来どおり1回で送るので、古いバージョンとも互換です）。
   - 普通のチャットの発言は分割しません（60KBを超える発言は送信せずに警告します）。
 - 通信の暗号化: 接続は `wss://` (TLS) で、**サーバー証明書のチェーンとホスト名の検証は有効**にしています。ただし Achex のサーバーは前方秘匿性のある鍵交換 (ECDHE/DHE) に対応しておらず、RSA鍵交換の `AES256-GCM-SHA384` しか受け付けません。そのため Python 版ではこの暗号スイートを明示的に許可しています。**前方秘匿性が無い**ため、サーバーの秘密鍵が将来漏洩した場合、記録された過去の通信が復号され得ます。
   また、Achex は `Origin` ヘッダの無い WebSocket ハンドシェイクを拒否するため、`Origin` だけは付けて接続しています (ブラウザを装う `User-Agent` は不要だったので送っていません)。
@@ -302,7 +375,7 @@ path &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;変換する画像のパス (JPG,
 
 ## ブラウザからチャットに参加するWeb版
 
-### https://chat.infinc.workers.dev/
+### https://chat.infinc.net
 
 **上のURLを開くだけで、インストールも設定も無しにチャットに参加できます。** Pythonもvenvも不要で、PCでもスマートフォンでも、ブラウザさえあれば利用できます。
 
@@ -310,15 +383,15 @@ path &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;変換する画像のパス (JPG,
 
 ### 参加する手順
 
-1. ブラウザで **https://chat.infinc.workers.dev/** を開きます。
+1. ブラウザで **https://chat.infinc.net** を開きます。
 2. 「使用するユーザーネーム」「参加する部屋のID」「参加する部屋のパスワード」を入力し、**参加する** を押します。(パスワードを空欄にした場合は `password` になります)
 3. あとはメッセージを入力して送信するだけです。`/cmd` と入力するとコマンド一覧が表示されます。
 
 最初に参加する人は部屋IDとパスワードを自由に決めて構いません。同じ部屋で話すには、参加者全員が同じ部屋IDとパスワードを入力してください。
 
-### Python版と混在してチャットできます
+### Python版との混在チャット
 
-**`python main.py` のメニュー5で入った部屋と、https://chat.infinc.workers.dev/ で入った部屋は同じものです。** 部屋IDとパスワードを合わせれば、ターミナルのユーザーとブラウザのユーザーが同じ部屋で会話でき、ASCII ARTやファイルのやり取りもそのまま行えます。
+**`python main.py` のメニュー5で入った部屋と、https://chat.infinc.net で入った部屋は同じものです。** 部屋IDとパスワードを合わせれば、ターミナルのユーザーとブラウザのユーザーが同じ部屋で会話でき、ASCII ARTやファイルのやり取りもそのまま行えます。
 
 ### 使えるコマンド
 
@@ -328,7 +401,7 @@ path &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;変換する画像のパス (JPG,
 
 | | Python版 | Web版 |
 |---|---|---|
-| `/generate` | `/generate <path> <[gray/color]> <width> <factor>` (path 省略時は Finderまたはexplorerから選択) | `/generate <[gray/color]> <width> <factor>` (path を廃止) |
+| `/generate` | `/generate <path> <[gray/color]> <width> <factor> <[normal/block/impact]>` (path 省略時は Finderまたはexplorerから選択) | `/generate <[gray/color]> <width> <factor> <[normal/block/impact]>` (path を廃止) |
 | `/file` | `/file <path>` (path 省略時は Finderまたはexplorerから選択) | `/file` (引数なし) |
 
 画像とテキストファイルは、**画面にドラッグ&ドロップ**しておくか、コマンド実行時に開くファイル選択ダイアログから指定します。`/download` はブラウザのダウンロードとして保存されます。
@@ -345,22 +418,8 @@ Web版はcv2を使えないため、グレースケール化とリサイズを�
 - Python版と同様、48KBを超えるファイルやASCII ARTは自動で分割して送ります（上限5MB、形式はPython版と共通なので相互に送受信できます）。普通の発言は分割せず、60KBを超える場合は送信せずに警告を出します。
 - カラーのASCII ARTは、画面が重くならないよう画像 (canvas) として表示します。そのため文字を選択してコピーすることはできません。テキストとして欲しいときは `/download raw` を使ってください（白黒のARTやテキストファイルは今までどおり選択できます）。
 - ブラウザは非アクティブなタブのタイマーを遅くするため、ファイル送信中に別タブへ移ると完了が遅れます(内容と順序は保たれます)。送信中は進捗を表示し、入力欄を一時的に無効にします。
-- アイドル対策として30秒ごとに `{"ping":1}` を送ります。Achexはこれを無視するだけで他の参加者には届きません(10分間の無通信でも切断されないことは確認済みですが、経路上の機器による切断に備えています)。切断された場合は自動で再接続し、失敗が続いたときは再接続ボタンを出します。
+- アイドル対策として30秒ごとに `{"ping":1}` を送ります。Achexはこれを無視するだけで他の参加者には届きません。10分間の無通信でも切断されないことは確認済みですが、経路上の機器による切断に備えて送っています。切断された場合は自動で再接続し、失敗が続いたときは再接続ボタンを出します。
 - 匿名性は低いままです。**チャットの内容は第三者に傍受される可能性があるため、機密情報や個人情報は送らないでください。**
-
-### 自分の環境で動かす場合
-
-公開サイトを使うだけなら以下の作業は不要です。ローカルで動かしたい場合や、自分のCloudflareアカウントへデプロイしたい場合のみ、Node.js (wrangler のため) を用意してください。ビルドツールは使っておらず、素のES Modulesをそのまま配信しています。
-
-```bash
-cd web
-npm install
-npm run dev
-```
-
-```bash
-npm run deploy
-```
 
 ---
 
@@ -369,7 +428,8 @@ npm run deploy
 - `opencv-python v5.1.0.95` <span style="color: gray;">(画像や動画の処理、解析に使用します[Apache-2.0])</span>
 - `websockets v17.4` <span style="color: gray;">(チャットするために使用します[BSD-3-Clause])</span>
 - `pillow_heif v1.8.1` <span style="color: gray;">(HEICの読み込みに使用します[BSD-3-Clause])</span>
-- `certifi v2026.11,20` <span style="color: gray;">(TLS証明書の検証に使用します[Mozilla Public License 2.0])</span>
+- `pillow v12.3.0` <span style="color: gray;">(メニュー3でアニメGIFを保存するときに使用します。pillow_heif と一緒に入りますが、直接使うので明記しています[MIT-CMU])</span>
+- `certifi v2026.11.20` <span style="color: gray;">(TLS証明書の検証に使用します[Mozilla Public License 2.0])</span>
 - `bleak v3.0.2` <span style="color: gray;">(メニュー6のBLEチャットで、部屋を探して接続する側に使用します[MIT])</span>
 - `bless v0.3.0` <span style="color: gray;">(メニュー6のBLEチャットで、部屋を開いて待ち受ける側に使用します[MIT])</span>
 
@@ -391,7 +451,7 @@ pip install -r requirements.txt
 
 Python・Web・iOS の 3 実装は同じルームに入れる前提なので、ルーム ID・BLE の識別子・変換結果が一致している必要があります。
 `tests/vectors.json` に共通の入出力例を置き、各実装がこの値と同じ結果を返すかを確かめます。
-Achex の分割送信 (`chunks`) には Python 版と Web 版それぞれが作ったチャンク列を入れてあり、互いの分割データを組み立てられるかも確かめます。
+`tests/vectors.json` の `chunks` には、Achex の分割送信で Python 版と Web 版がそれぞれ作ったチャンク列を入れてあり、互いの分割データを組み立てられるかも確かめます。
 
 ```bash
 python -m unittest discover tests

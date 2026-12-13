@@ -299,5 +299,91 @@
         "/opsyncsave\nsmall"
       ]
     }
+  ],
+  "chars_id": [
+    {
+      "chars_name": "normal",
+      "reversal": false,
+      "border": false,
+      "art": "ab\ncd",
+      "tagged": "⁣​ab\ncd"
+    },
+    {
+      "chars_name": "normal",
+      "reversal": false,
+      "border": true,
+      "art": "ab\ncd",
+      "tagged": "⁣​⁢ab\ncd"
+    },
+    {
+      "chars_name": "normal",
+      "reversal": true,
+      "border": false,
+      "art": "ab\ncd",
+      "tagged": "⁣​⁠ab\ncd"
+    },
+    {
+      "chars_name": "normal",
+      "reversal": true,
+      "border": true,
+      "art": "ab\ncd",
+      "tagged": "⁣​⁠⁢ab\ncd"
+    },
+    {
+      "chars_name": "block",
+      "reversal": false,
+      "border": false,
+      "art": "ab\ncd",
+      "tagged": "⁣‌ab\ncd"
+    },
+    {
+      "chars_name": "block",
+      "reversal": false,
+      "border": true,
+      "art": "ab\ncd",
+      "tagged": "⁣‌⁢ab\ncd"
+    },
+    {
+      "chars_name": "block",
+      "reversal": true,
+      "border": false,
+      "art": "ab\ncd",
+      "tagged": "⁣‌⁠ab\ncd"
+    },
+    {
+      "chars_name": "block",
+      "reversal": true,
+      "border": true,
+      "art": "ab\ncd",
+      "tagged": "⁣‌⁠⁢ab\ncd"
+    },
+    {
+      "chars_name": "impact",
+      "reversal": false,
+      "border": false,
+      "art": "ab\ncd",
+      "tagged": "⁣‍ab\ncd"
+    },
+    {
+      "chars_name": "impact",
+      "reversal": false,
+      "border": true,
+      "art": "ab\ncd",
+      "tagged": "⁣‍⁢ab\ncd"
+    },
+    {
+      "chars_name": "impact",
+      "reversal": true,
+      "border": false,
+      "art": "ab\ncd",
+      "tagged": "⁣‍⁠ab\ncd"
+    },
+    {
+      "chars_name": "impact",
+      "reversal": true,
+      "border": true,
+      "art": "ab\ncd",
+      "tagged": "⁣‍⁠⁢ab\ncd"
+    }
   ]
 }

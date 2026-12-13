@@ -136,6 +136,19 @@ export function handleIncoming(ctx, raw) {
         return;
     }
 
+    if (msg.trim() === "/opwho") {
+        sendPayload(ctx, `/opwhohere ${sender}`);
+        return;
+    }
+
+    if (msg.startsWith("/opwhohere ")) {
+        const requester = msg.slice("/opwhohere ".length).trim();
+        if (ctx.fullId === requester && ctx.whoReplies) {
+            ctx.whoReplies.add(sender);
+        }
+        return;
+    }
+
     if (msg.startsWith("/opsyncsave\n")) {
         ctx.save = splitOnce(msg, "\n")[1];
         // Python 版は無言で上書きするが、Web では何が起きたか分かるように出す

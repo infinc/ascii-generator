@@ -126,6 +126,7 @@ async function joinRoom(myName, roomName, roomPassword) {
     ctx.absoluteId = generateAbsoluteId();
     ctx.fullId = `[${ctx.absoluteId}]${myName}`;
     ctx.save = null;
+    ctx.whoReplies = null;
     ctx.leaving = false;
     reconnectAttempt = 0;
     sessionId += 1;

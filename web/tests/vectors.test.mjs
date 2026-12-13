@@ -4,7 +4,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-import { grayGenerator, rgbGenerator, rgbTo256 } from "../public/js/ascii.js";
+import {
+    CHARS_BY_NAME, detectBorder, detectChars, detectReversal, embedCharsId, grayGenerator, rgbGenerator, rgbTo256, stripCharsId,
+} from "../public/js/ascii.js";
 import { sha256Hex } from "../public/js/achex.js";
 
 const vectors = JSON.parse(
@@ -34,4 +36,17 @@ test("rgbGenerator", () => {
         // Web 版は [r,g,b,r,g,b,...] のフラット配列を受け取る
         assert.equal(rgbGenerator(v.chars, v.rgb.flat(), v.gray, v.width), v.output);
     }
+});
+
+test("文字セットの識別子 (functions.py の embed_chars_id と同じ形式)", () => {
+    for (const v of vectors.chars_id) {
+        const chars = CHARS_BY_NAME[v.chars_name];
+        const label = `${v.chars_name} reversal=${v.reversal} border=${v.border}`;
+        assert.equal(embedCharsId(v.art, chars, v.reversal, v.border), v.tagged, label);
+        assert.equal(detectBorder(v.tagged), v.border, label);
+        assert.equal(detectChars(v.tagged), chars, label);
+        assert.equal(detectReversal(v.tagged), v.reversal, label);
+        assert.equal(stripCharsId(v.tagged), v.art, label);
+    }
+    assert.equal(detectChars("abc"), null);
 });
